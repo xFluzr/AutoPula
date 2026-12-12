@@ -1,0 +1,94 @@
+name: Deploy
+
+# Po udanym "Web CI" na main (albo ręcznie: Actions → Deploy → Run workflow)
+# kopiuje zmienne z GitHuba do Vercela i wdraża produkcję.
+# Schemat bazy ustawiasz ręcznie w Supabase SQL Editor — ten workflow go nie rusza.
+#
+# Variables:  ALLOWED_EMAIL_DOMAIN, NEXT_PUBLIC_SUPABASE_URL
+# Secrets:    NEXT_PUBLIC_SUPABASE_ANON_KEY, VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID
+
+on:
+  workflow_run:
+    workflows: ["Web CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  vercel:
+    name: Vercel (zmienne + produkcja)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      ALLOWED_EMAIL_DOMAIN: ${{ vars.ALLOWED_EMAIL_DOMAIN }}
+    steps:
+      - name: Sprawdź konfigurację
+        run: |
+          missing=""
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID NEXT_PUBLIC_SUPABASE_ANON_KEY; do
+            [ -z "${!name}" ] && missing="$missing secrets.$name"
+          done
+          for name in NEXT_PUBLIC_SUPABASE_URL ALLOWED_EMAIL_DOMAIN; do
+            [ -z "${!name}" ] && missing="$missing vars.$name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Brak w GitHub (Settings → Secrets and variables → Actions):$missing"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Zmienne z GitHuba → projekt Vercel (production + preview)
+        run: |
+          team=""
+          case "$VERCEL_ORG_ID" in team_*) team="&teamId=$VERCEL_ORG_ID" ;; esac
+          body=$(jq -n \
+            --arg url "$NEXT_PUBLIC_SUPABASE_URL" \
+            --arg key "$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
+            --arg domain "$ALLOWED_EMAIL_DOMAIN" \
+            '[
+              {key: "NEXT_PUBLIC_SUPABASE_URL", value: $url},
+              {key: "NEXT_PUBLIC_SUPABASE_ANON_KEY", value: $key},
+              {key: "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", value: $key},
+              {key: "ALLOWED_EMAIL_DOMAIN", value: $domain},
+              {key: "NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN", value: $domain}
+            ] | map(. + {type: "encrypted", target: ["production", "preview"]})')
+
+          response=$(curl --fail-with-body -sS -X POST \
+            "https://api.vercel.com/v10/projects/${VERCEL_PROJECT_ID}/env?upsert=true${team}" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data "$body")
+          failed=$(echo "$response" | jq '.failed | length')
+          if [ "$failed" != "0" ]; then
+            echo "$response" | jq -c '.failed[].error | {key, code, message}'
+            echo "::error::Vercel odrzucił część zmiennych (szczegóły wyżej)."
+            exit 1
+          fi
+          echo "Zmienne zaktualizowane w Vercelu."
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build i deploy produkcji (Vercel CLI)
+        run: |
+          npm install --global vercel@latest
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
+          echo "Wdrożono: $url"
+          echo "### Wdrożono: $url" >> "$GITHUB_STEP_SUMMARY"

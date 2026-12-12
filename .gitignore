@@ -1,0 +1,35 @@
+
+backend/bin/
+backend/server
+# Dokumenty
+.DS_Store
+.env
+.env.*
+.env*.local
+# env / secrets — nigdy w repo
+*.exe
+# GO
+.idea/
+# IDE / OS
+*.log
+# NextJS
+*.out
+*.pdf
+*.PDF
+*.pem
+*.swp
+*.test
+.vercel
+.vscode/
+web/.env
+web/.env.*
+web/.next/
+web/next-env.d.ts
+web/node_modules/
+web/out/
+web/.turbo/
+*.tsbuildinfo
+node_modules/
+.next/
+out/
+.turbo/

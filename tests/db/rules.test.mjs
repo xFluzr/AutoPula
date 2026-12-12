@@ -1,0 +1,350 @@
+// Testy reguł biznesowych wymuszanych w bazie (wymagania 1, 3, 4, 5, 7 + godziny wydawania aut).
+import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
+import {
+  ADMIN,
+  ANNA,
+  CAR,
+  CAR2,
+  PIOTR,
+  applyMigrations,
+  as,
+  createTestDb,
+  errorCode,
+  hoursFromNow,
+} from "./setup.mjs";
+
+let db;
+
+beforeEach(async () => {
+  db = await createTestDb();
+});
+
+async function reserve(userId, vehicleId, startH, endH, extra = {}) {
+  const { rows } = await as(
+    db,
+    userId,
+    `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end, type)
+     VALUES ($1, $2, 'Klient', $3, $4, $5) RETURNING id`,
+    [vehicleId, userId, hoursFromNow(startH), hoursFromNow(endH), extra.type ?? "trip"],
+  );
+  return rows[0].id;
+}
+
+describe("3. Rezerwacje bez nakładania się (wymuszone w bazie)", () => {
+  test("nakładająca się rezerwacja tego samego auta jest odrzucona", async () => {
+    await reserve(ANNA, CAR, 1, 3);
+    assert.equal(await errorCode(reserve(PIOTR, CAR, 2, 4)), "23P01");
+  });
+
+  test("styk przedziałów [od, do) jest dozwolony", async () => {
+    await reserve(ANNA, CAR, 1, 3);
+    await reserve(PIOTR, CAR, 3, 5);
+  });
+
+  test("inne auto w tym samym czasie jest dozwolone", async () => {
+    await reserve(ANNA, CAR, 1, 3);
+    await reserve(PIOTR, CAR2, 1, 3);
+  });
+
+  test("rezerwacja kilkudniowa blokuje cały zakres", async () => {
+    await reserve(ANNA, CAR, 1, 72);
+    assert.equal(await errorCode(reserve(PIOTR, CAR, 30, 31)), "23P01");
+  });
+
+  test("anulowana rezerwacja nie blokuje terminu", async () => {
+    const id = await reserve(ANNA, CAR, 1, 3);
+    await as(db, ANNA, "SELECT cancel_reservation($1, 'zmiana planów')", [id]);
+    await reserve(PIOTR, CAR, 1, 3);
+  });
+
+  test("koniec przed początkiem jest odrzucony", async () => {
+    assert.equal(await errorCode(reserve(ANNA, CAR, 3, 1)), "23514");
+  });
+
+  test("serwis admina blokuje auto dla pracowników", async () => {
+    await reserve(ADMIN, CAR, 0, 48, { type: "maintenance" });
+    assert.equal(await errorCode(reserve(ANNA, CAR, 5, 6)), "23P01");
+  });
+
+  test("pracownik nie może oznaczyć serwisu ani rezerwować za kogoś", async () => {
+    assert.equal(await errorCode(reserve(ANNA, CAR, 1, 2, { type: "maintenance" })), "42501");
+    const insertForOther = as(
+      db,
+      ANNA,
+      `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end)
+       VALUES ($1, $2, 'x', $3, $4)`,
+      [CAR, PIOTR, hoursFromNow(1), hoursFromNow(2)],
+    );
+    assert.equal(await errorCode(insertForOther), "42501");
+  });
+
+  test("przedłużenie kolidujące z kolejną rezerwacją jest odrzucone", async () => {
+    const id = await reserve(ANNA, CAR, 1, 2);
+    await reserve(PIOTR, CAR, 2.5, 4);
+    assert.equal(await errorCode(as(db, ANNA, "SELECT extend_reservation($1, 60)", [id])), "23P01");
+    await as(db, ANNA, "SELECT extend_reservation($1, 30)", [id]);
+  });
+
+  test("tylko admin anuluje cudzą rezerwację", async () => {
+    const id = await reserve(ANNA, CAR, 1, 2);
+    assert.equal(await errorCode(as(db, PIOTR, "SELECT cancel_reservation($1, 'x')", [id])), "42501");
+    await as(db, ADMIN, "SELECT cancel_reservation($1, 'awaria auta')", [id]);
+    const { rows } = await db.query(
+      "SELECT status, cancelled_by, cancel_reason FROM reservations WHERE id = $1",
+      [id],
+    );
+    assert.deepEqual(rows[0], { status: "cancelled", cancelled_by: ADMIN, cancel_reason: "awaria auta" });
+  });
+});
+
+describe("4. Wydanie i zwrot auta, licznik", () => {
+  async function odometer(vehicleId) {
+    const { rows } = await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [vehicleId]);
+    return rows[0].current_odometer_km;
+  }
+
+  test("pełny cykl: wydanie, zwrot, aktualizacja licznika auta", async () => {
+    const start = await odometer(CAR);
+    const id = await reserve(ANNA, CAR, 0, 3);
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, start]);
+    await as(db, ANNA, "SELECT return_vehicle($1, $2)", [id, start + 120]);
+    assert.equal(await odometer(CAR), start + 120);
+    const { rows } = await db.query("SELECT distance_km FROM trip_logs WHERE reservation_id = $1", [id]);
+    assert.equal(rows[0].distance_km, 120);
+  });
+
+  test("wcześniejszy zwrot od razu zwalnia auto dla innych", async () => {
+    const start = await odometer(CAR);
+    const id = await reserve(ANNA, CAR, 0, 8);
+    assert.equal(await errorCode(reserve(PIOTR, CAR, 0.5, 2)), "23P01");
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, start]);
+    await as(db, ANNA, "SELECT return_vehicle($1, $2)", [id, start + 15]);
+    const { rows } = await db.query(
+      "SELECT status, effective_end <= now() AS freed FROM reservations WHERE id = $1",
+      [id],
+    );
+    assert.deepEqual(rows[0], { status: "completed", freed: true });
+    await reserve(PIOTR, CAR, 0.5, 2);
+  });
+
+  test("licznik przy wydaniu nie może być niższy niż przy poprzednim zwrocie", async () => {
+    const start = await odometer(CAR);
+    const first = await reserve(ANNA, CAR, 0, 1);
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [first, start]);
+    await as(db, ANNA, "SELECT return_vehicle($1, $2)", [first, start + 50]);
+
+    const second = await reserve(PIOTR, CAR, 1, 2);
+    assert.equal(
+      await errorCode(as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [second, start + 49])),
+      "23514",
+    );
+    await as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [second, start + 50]);
+  });
+
+  test("licznik przy zwrocie nie może być niższy niż przy wydaniu", async () => {
+    const start = await odometer(CAR);
+    const id = await reserve(ANNA, CAR, 0, 1);
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, start + 10]);
+    assert.equal(
+      await errorCode(as(db, ANNA, "SELECT return_vehicle($1, $2)", [id, start + 5])),
+      "23514",
+    );
+  });
+
+  test("licznika auta nie da się cofnąć ręczną edycją", async () => {
+    const start = await odometer(CAR);
+    assert.equal(
+      await errorCode(db.query("UPDATE vehicles SET current_odometer_km = $1 WHERE id = $2", [start - 1, CAR])),
+      "23514",
+    );
+  });
+
+  test("nie można odebrać cudzego auta ani zwrócić nieodebranego", async () => {
+    const start = await odometer(CAR);
+    const id = await reserve(ANNA, CAR, 0, 1);
+    assert.equal(await errorCode(as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [id, start])), "42501");
+    assert.equal(await errorCode(as(db, ANNA, "SELECT return_vehicle($1, $2)", [id, start])), "23514");
+  });
+});
+
+describe("5. Row Level Security", () => {
+  test("każdy widzi zajętość aut, ale przebiegi tylko swoje; admin wszystko", async () => {
+    const start = (await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [CAR])).rows[0]
+      .current_odometer_km;
+    const id = await reserve(ANNA, CAR, 0, 1);
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, start]);
+
+    const count = async (userId, sql) => Number((await as(db, userId, sql)).rows[0].n);
+    assert.equal(await count(PIOTR, "SELECT count(*) n FROM reservations"), 1);
+    assert.equal(await count(PIOTR, "SELECT count(*) n FROM trip_logs"), 0);
+    assert.equal(await count(ANNA, "SELECT count(*) n FROM trip_logs"), 1);
+    assert.equal(await count(ADMIN, "SELECT count(*) n FROM trip_logs"), 1);
+  });
+
+  test("stan licznika auta widzi tylko admin i osoba z aktywną rezerwacją", async () => {
+    assert.equal(
+      await errorCode(as(db, PIOTR, "SELECT current_odometer_km FROM vehicles")),
+      "42501",
+    );
+    await as(db, PIOTR, "SELECT id, name, plate_number, is_active FROM vehicles");
+
+    await reserve(ANNA, CAR, 1, 2);
+    const visible = async (userId) =>
+      (await as(db, userId, "SELECT vehicle_id FROM vehicle_odometers()")).rows.map((r) => r.vehicle_id);
+    assert.deepEqual(await visible(ANNA), [CAR]);
+    assert.deepEqual(await visible(PIOTR), []);
+    assert.equal((await visible(ADMIN)).length, 3);
+  });
+
+  test("pracownik nie nada sobie roli admina", async () => {
+    await as(db, ANNA, "UPDATE profiles SET role = 'admin' WHERE id = $1", [ANNA]);
+    const { rows } = await db.query("SELECT role FROM profiles WHERE id = $1", [ANNA]);
+    assert.equal(rows[0].role, "employee");
+  });
+
+  test("raport miesięczny tylko dla admina", async () => {
+    assert.equal(await errorCode(as(db, ANNA, "SELECT monthly_report(current_date)")), "42501");
+    const { rows } = await as(db, ADMIN, "SELECT monthly_report(current_date) AS r");
+    assert.ok(rows[0].r.kpis);
+    assert.equal(rows[0].r.by_vehicle.length, 3);
+  });
+});
+
+describe("1. Dostęp tylko z domeny firmowej", () => {
+  test("konto spoza domeny nie zostanie utworzone", async () => {
+    const code = await errorCode(
+      db.query("INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'ktos@gmail.com')"),
+    );
+    assert.equal(code, "42501");
+  });
+
+  test("konto z domeny dostaje profil pracownika", async () => {
+    const { rows } = await db.query("SELECT full_name, role FROM profiles WHERE id = $1", [ANNA]);
+    assert.deepEqual(rows[0], { full_name: "Anna K.", role: "employee" });
+  });
+
+  test("nowy pracownik z domeny jest rejestrowany przy pierwszym logowaniu", async () => {
+    await db.query(
+      "INSERT INTO auth.users (id, email) VALUES ('22222222-0000-0000-0000-000000000001', 'JanKowalski@Firma.pl')",
+    );
+    const { rows } = await db.query(
+      "SELECT email, full_name, role FROM profiles WHERE id = '22222222-0000-0000-0000-000000000001'",
+    );
+    assert.deepEqual(rows[0], { email: "jankowalski@firma.pl", full_name: "jankowalski", role: "employee" });
+  });
+
+  test("kilka domen naraz (np. firma + tymczasowo gmail.com), lista jest zastępowana", async () => {
+    await db.query("SELECT set_allowed_email_domain($1)", [" Cepixel.com , @gmail.com"]);
+    await db.query("INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'michal.s@cepixel.com')");
+    await db.query("INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'ja@gmail.com')");
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM profiles WHERE email IN ('michal.s@cepixel.com', 'ja@gmail.com')");
+    assert.equal(rows[0].n, 2);
+
+    // Koniec prac: zostaje tylko domena firmy, gmail.com przestaje być wpuszczany.
+    await db.query("SELECT set_allowed_email_domain('cepixel.com')");
+    assert.equal(
+      await errorCode(db.query("INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'ktos@gmail.com')")),
+      "42501",
+    );
+    assert.equal(await errorCode(db.query("SELECT set_allowed_email_domain('zla domena, ok.pl')")), "23514");
+    assert.equal(await errorCode(db.query("SELECT set_allowed_email_domain(' , ')")), "23514");
+  });
+
+  test("zwykły użytkownik nie zmieni dozwolonej domeny", async () => {
+    assert.equal(
+      await errorCode(as(db, ANNA, "SELECT set_allowed_email_domain('gmail.com')")),
+      "42501",
+    );
+  });
+});
+
+describe("7. Migracje odtwarzają bazę od zera i są idempotentne", () => {
+  test("ponowne uruchomienie migracji i seeda nie zmienia danych", async () => {
+    await applyMigrations(db);
+    const { rows } = await db.query("SELECT count(*)::int AS n FROM vehicles");
+    assert.equal(rows[0].n, 3);
+  });
+});
+
+describe("Seed: konta demo i historia tygodnia 16–20.11", () => {
+  test("konta demo mają profile, admin@firma.pl jest adminem, bez haseł", async () => {
+    const hdb = await createTestDb({ history: true });
+    const { rows } = await hdb.query(
+      "SELECT p.email, p.role, u.encrypted_password, u.raw_app_meta_data->>'provider' AS provider FROM profiles p JOIN auth.users u USING (id) ORDER BY p.email",
+    );
+    assert.equal(rows.length, 7);
+    assert.ok(rows.every((r) => r.encrypted_password === "" && r.provider === "google"));
+    assert.deepEqual(
+      rows.filter((r) => r.role === "admin").map((r) => r.email),
+      ["admin@firma.pl"],
+    );
+  });
+
+  test("historia z analizy: 12 wyjazdów, 96 h zarezerwowane, 1521 km, liczniki końcowe", async () => {
+    const hdb = await createTestDb({ history: true });
+    const { rows: odo } = await hdb.query(
+      "SELECT current_odometer_km AS km FROM vehicles ORDER BY id",
+    );
+    assert.deepEqual(odo.map((r) => r.km), [46380, 62488, 89223]);
+    const { rows } = await as(hdb, ADMIN, "SELECT monthly_report('2026-11-01') AS r");
+    const byVehicle = rows[0].r.by_vehicle;
+    const sum = (key) => byVehicle.reduce((acc, v) => acc + Number(v[key]), 0);
+    assert.equal(sum("distance_km"), 1521);
+    assert.equal(sum("reserved_hours"), 96);
+    assert.ok(Math.abs(sum("actual_hours") - 64.4) < 0.11);
+  });
+
+  test("ponowny seed nie dubluje kont ani historii", async () => {
+    const hdb = await createTestDb({ history: true });
+    await applyMigrations(hdb);
+    const { rows } = await hdb.query(
+      "SELECT (SELECT count(*) FROM auth.users)::int AS users, (SELECT count(*) FROM reservations)::int AS res, (SELECT count(*) FROM allowed_email_domains WHERE domain = 'firma.pl')::int AS dom",
+    );
+    assert.deepEqual(rows[0], { users: 7, res: 12, dom: 1 });
+  });
+});
+
+describe("Godziny wydawania aut: pn–pt 8:00–18:00 (Europe/Warsaw)", () => {
+  // Stałe daty w przyszłości: 7.01.2030 to poniedziałek, w styczniu Polska ma UTC+1.
+  async function reserveAt(userId, start, end, type = "trip") {
+    const hoursDb = await createTestDb({ tripHours: true });
+    return errorCode(
+      as(
+        hoursDb,
+        userId,
+        `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end, type)
+         VALUES ($1, $2, 'Klient', $3, $4, $5)`,
+        [CAR, userId, start, end, type],
+      ),
+    );
+  }
+
+  test("pełny dzień pracy 8:00–18:00 jest dozwolony", async () => {
+    assert.equal(await reserveAt(ANNA, "2030-01-07 08:00+01", "2030-01-07 18:00+01"), null);
+  });
+
+  test("rezerwacja kilkudniowa pn 8:00 – śr 18:00 jest dozwolona", async () => {
+    assert.equal(await reserveAt(ANNA, "2030-01-07 08:00+01", "2030-01-09 18:00+01"), null);
+  });
+
+  test("start przed 8:00 albo koniec po 18:00 jest odrzucony", async () => {
+    assert.equal(await reserveAt(ANNA, "2030-01-07 07:30+01", "2030-01-07 10:00+01"), "23514");
+    assert.equal(await reserveAt(ANNA, "2030-01-07 16:00+01", "2030-01-07 18:30+01"), "23514");
+  });
+
+  test("weekend jest odrzucony", async () => {
+    assert.equal(await reserveAt(ANNA, "2030-01-12 09:00+01", "2030-01-12 11:00+01"), "23514");
+  });
+
+  test("strefa czasowa: 17:30 UTC to 18:30 w Polsce, więc odrzucone", async () => {
+    assert.equal(await reserveAt(ANNA, "2030-01-07 12:00Z", "2030-01-07 17:30Z"), "23514");
+  });
+
+  test("serwis admina nie podlega godzinom", async () => {
+    assert.equal(
+      await reserveAt(ADMIN, "2030-01-12 00:00+01", "2030-01-13 23:00+01", "maintenance"),
+      null,
+    );
+  });
+});

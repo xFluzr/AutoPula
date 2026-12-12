@@ -1,0 +1,127 @@
+-- Dane przykładowe: konta demo, flota i historia tygodnia 16–20.11.2026 z ANALIZA.md.
+-- Idempotentne: ponowne uruchomienie niczego nie dubluje ani nie zmienia.
+--
+-- Konta @firma.pl są wyłącznie historyczne (rezerwacje, raporty). Nikt się na nie nie loguje:
+-- nie mają hasła (encrypted_password = '') ani tożsamości Google w auth.identities.
+-- Prawdziwi użytkownicy logują się przez Google; profil zakłada trigger on_auth_user_created.
+-- Siebie nadajesz adminem po pierwszym logowaniu:
+--   UPDATE public.profiles SET role = 'admin' WHERE email = 'ty@twojadomena.pl';
+
+-- ---------------------------------------------------------------------------
+-- 1. Konta demo (auth.users → profil przez trigger on_auth_user_created)
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  -- Trigger wpuszcza tylko dozwolone domeny; firma.pl dopuszczamy na czas seeda.
+  had_domain boolean := EXISTS (
+    SELECT 1 FROM public.allowed_email_domains WHERE domain = 'firma.pl'
+  );
+BEGIN
+  INSERT INTO public.allowed_email_domains (domain) VALUES ('firma.pl') ON CONFLICT DO NOTHING;
+
+  INSERT INTO auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change_token_new, email_change
+  )
+  SELECT
+    '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
+    u.email, '', now(),
+    '{"provider": "google", "providers": ["google"]}'::jsonb,
+    jsonb_build_object('full_name', u.full_name),
+    now(), now(), '', '', '', ''
+  FROM (VALUES
+    ('11111111-0000-0000-0000-000000000001'::uuid, 'anna.k@firma.pl',   'Anna K.'),
+    ('11111111-0000-0000-0000-000000000002'::uuid, 'piotr.m@firma.pl',  'Piotr M.'),
+    ('11111111-0000-0000-0000-000000000003'::uuid, 'admin@firma.pl',    'Admin Biura'),
+    ('11111111-0000-0000-0000-000000000004'::uuid, 'marek.w@firma.pl',  'Marek W.'),
+    ('11111111-0000-0000-0000-000000000005'::uuid, 'tomasz.r@firma.pl', 'Tomasz R.'),
+    ('11111111-0000-0000-0000-000000000006'::uuid, 'ewa.s@firma.pl',    'Ewa S.'),
+    ('11111111-0000-0000-0000-000000000007'::uuid, 'kasia.l@firma.pl',  'Kasia L.')
+  ) AS u(id, email, full_name)
+  ON CONFLICT (id) DO NOTHING;
+
+  IF NOT had_domain THEN
+    DELETE FROM public.allowed_email_domains WHERE domain = 'firma.pl';
+  END IF;
+END;
+$$;
+
+UPDATE public.profiles SET role = 'admin'
+ WHERE id = '11111111-0000-0000-0000-000000000003' AND role <> 'admin';
+
+-- ---------------------------------------------------------------------------
+-- 2. Flota: stan licznika sprzed tygodnia 16–20.11 (historia niżej doprowadzi go do bieżącego)
+-- ---------------------------------------------------------------------------
+INSERT INTO public.vehicles (id, name, plate_number, current_odometer_km, is_active) VALUES
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Škoda Octavia',  'RZE 1A2B', 46130, true),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Toyota Corolla', 'RZE 3C4D', 61770, true),
+  ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'VW Transporter', 'RZE 5E6F', 88670, true)
+ON CONFLICT (id) DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- 3. Historia: 12 wyjazdów z arkusza + faktyczne zwroty z portierni
+--    Wydanie i zwrot przechodzą przez te same triggery licznika co w aplikacji.
+--    Pomijana, gdy już jest albo gdy auta mają inny stan licznika (baza produkcyjna z danymi).
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  t record;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.reservations WHERE id = 'dddddddd-0000-0000-0000-000000000001') THEN
+    RETURN;
+  END IF;
+  IF (SELECT array_agg(current_odometer_km ORDER BY id) FROM public.vehicles
+       WHERE id IN ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                    'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+                    'cccccccc-cccc-cccc-cccc-cccccccccccc'))
+     IS DISTINCT FROM ARRAY[46130, 61770, 88670] THEN
+    RAISE NOTICE 'Seed: pomijam historię 16–20.11 — liczniki aut różnią się od stanu początkowego.';
+    RETURN;
+  END IF;
+
+  FOR t IN
+    SELECT * FROM (VALUES
+      (1,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 1, '2026-11-16 08:00', '2026-11-16 18:00', '2026-11-16 12:30', 'Klient w Tarnowie',   46130, 46300),
+      (2,  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 2, '2026-11-16 08:00', '2026-11-16 18:00', '2026-11-16 17:40', 'Oddział firmy',       61770, 61958),
+      (3,  'cccccccc-cccc-cccc-cccc-cccccccccccc', 4, '2026-11-16 09:00', '2026-11-16 13:00', '2026-11-16 13:10', 'Magazyn Krosno',      88670, 88840),
+      (4,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 5, '2026-11-17 08:00', '2026-11-17 18:00', '2026-11-17 11:45', 'Hurtownia Rzeszów',   46300, 46326),
+      (5,  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 6, '2026-11-17 08:00', '2026-11-17 18:00', '2026-11-17 13:00', 'Klient w Tarnowie',   61958, 62128),
+      (6,  'cccccccc-cccc-cccc-cccc-cccccccccccc', 2, '2026-11-17 08:00', '2026-11-17 18:00', '2026-11-17 16:50', 'Oddział firmy',       88840, 89027),
+      (7,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 1, '2026-11-18 10:00', '2026-11-18 14:00', '2026-11-18 14:20', 'Klient w Rzeszowie',  46326, 46361),
+      (8,  'cccccccc-cccc-cccc-cccc-cccccccccccc', 4, '2026-11-18 08:00', '2026-11-18 12:00', '2026-11-18 11:30', 'Magazyn Krosno',      89027, 89195),
+      (9,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 6, '2026-11-19 08:00', '2026-11-19 18:00', '2026-11-19 10:30', 'Urząd w Rzeszowie',   46361, 46380),
+      (10, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 5, '2026-11-19 08:00', '2026-11-19 18:00', '2026-11-19 17:55', 'Oddział firmy',       62128, 62318),
+      (11, 'cccccccc-cccc-cccc-cccc-cccccccccccc', 1, '2026-11-19 08:00', '2026-11-19 18:00', '2026-11-19 12:15', 'Hurtownia Rzeszów',   89195, 89223),
+      (12, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 4, '2026-11-20 08:00', '2026-11-20 12:00', '2026-11-20 12:00', 'Klient w Tarnowie',   62318, 62488)
+    ) AS h(n, vehicle_id, user_n, planned_start, planned_end, returned_at, purpose, km_start, km_end)
+    ORDER BY n
+  LOOP
+    INSERT INTO public.reservations (
+      id, vehicle_id, user_id, type, status, purpose,
+      planned_start, planned_end, actual_start, actual_end
+    ) VALUES (
+      ('dddddddd-0000-0000-0000-' || lpad(t.n::text, 12, '0'))::uuid,
+      t.vehicle_id::uuid,
+      ('11111111-0000-0000-0000-' || lpad(t.user_n::text, 12, '0'))::uuid,
+      'trip', 'completed', t.purpose,
+      (t.planned_start || ' Europe/Warsaw')::timestamptz,
+      (t.planned_end   || ' Europe/Warsaw')::timestamptz,
+      (t.planned_start || ' Europe/Warsaw')::timestamptz,
+      (t.returned_at   || ' Europe/Warsaw')::timestamptz
+    );
+
+    INSERT INTO public.trip_logs (reservation_id, user_id, vehicle_id, odometer_start_km)
+    VALUES (
+      ('dddddddd-0000-0000-0000-' || lpad(t.n::text, 12, '0'))::uuid,
+      ('11111111-0000-0000-0000-' || lpad(t.user_n::text, 12, '0'))::uuid,
+      t.vehicle_id::uuid,
+      t.km_start
+    );
+
+    -- Zwrot: trigger przesuwa licznik auta na stan końcowy.
+    UPDATE public.trip_logs SET odometer_end_km = t.km_end
+     WHERE reservation_id = ('dddddddd-0000-0000-0000-' || lpad(t.n::text, 12, '0'))::uuid;
+  END LOOP;
+END;
+$$;

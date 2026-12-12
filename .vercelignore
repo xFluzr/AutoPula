@@ -1,0 +1,6 @@
+supabase/**
+ANALIZA.md
+*.pdf
+.git/**
+.github/**
+tests/**

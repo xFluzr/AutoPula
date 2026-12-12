@@ -1,0 +1,234 @@
+"use client";
+
+import { useState } from "react";
+import { toast } from "sonner";
+import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { scrollInputIntoView } from "@/hooks/use-visual-viewport";
+import { formatKm } from "@/lib/format";
+import { pickupVehicle, returnVehicle } from "@/lib/api";
+import type { Reservation, Vehicle } from "@/types";
+
+type PickupProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  reservation: Reservation;
+  vehicle: Vehicle;
+  onDone: () => void;
+};
+
+function PickupForm({
+  reservation,
+  vehicle,
+  onOpenChange,
+  onDone,
+}: Omit<PickupProps, "open">) {
+  const knownKm = vehicle.current_odometer_km;
+  const [odometer, setOdometer] = useState(
+    knownKm != null ? String(knownKm) : "",
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const value = Number(odometer);
+    if (odometer.trim() === "" || !Number.isInteger(value) || value < 0) {
+      setError("Wpisz przebieg z licznika (same cyfry).");
+      return;
+    }
+    if (knownKm != null && value !== knownKm) {
+      setError(`Musi się zgadzać z ostatnim: ${formatKm(knownKm)}.`);
+      return;
+    }
+    setLoading(true);
+    const result = await pickupVehicle(reservation.id, value);
+    setLoading(false);
+    if (!result.ok) {
+      setError(result.error);
+      toast.error(result.error);
+      return;
+    }
+    toast.success("Auto odebrane — możesz jechać");
+    onOpenChange(false);
+    onDone();
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      {knownKm != null ? (
+        <div className="rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-center">
+          <p className="text-sm text-zinc-500">Ostatni przebieg</p>
+          <p className="text-3xl font-bold tabular-nums text-zinc-900">
+            {formatKm(knownKm)}
+          </p>
+        </div>
+      ) : null}
+      <div className="space-y-2">
+        <Label htmlFor="odo-start" className="text-base">
+          Przebieg z licznika (km)
+        </Label>
+        <Input
+          id="odo-start"
+          inputMode="numeric"
+          enterKeyHint="done"
+          value={odometer}
+          onChange={(e) => {
+            setOdometer(e.target.value.replace(/[^\d]/g, ""));
+            setError(null);
+          }}
+          onFocus={(e) => scrollInputIntoView(e.currentTarget)}
+          className="h-16 text-center text-3xl font-bold tabular-nums"
+          aria-invalid={Boolean(error)}
+        />
+        {error ? (
+          <p className="rounded-xl bg-rose-50 px-3 py-2 text-base text-rose-700">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      <Button type="submit" className="h-14 w-full text-lg font-bold" disabled={loading}>
+        {loading ? "Zapisuję…" : "Potwierdź odbiór"}
+      </Button>
+    </form>
+  );
+}
+
+export function PickupSheet({
+  open,
+  onOpenChange,
+  reservation,
+  vehicle,
+  onDone,
+}: PickupProps) {
+  return (
+    <ResponsiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Odbierz auto"
+      description="Wpisz przebieg dokładnie jak na liczniku."
+    >
+      {open ? (
+        <PickupForm
+          key={reservation.id}
+          reservation={reservation}
+          vehicle={vehicle}
+          onOpenChange={onOpenChange}
+          onDone={onDone}
+        />
+      ) : null}
+    </ResponsiveSheet>
+  );
+}
+
+type ReturnProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  reservation: Reservation;
+  suggestedStartKm: number;
+  onDone: () => void;
+};
+
+function ReturnForm({
+  reservation,
+  suggestedStartKm,
+  onOpenChange,
+  onDone,
+}: Omit<ReturnProps, "open">) {
+  const [odometer, setOdometer] = useState(String(suggestedStartKm));
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const value = Number(odometer);
+    if (odometer.trim() === "" || !Number.isInteger(value) || value < 0) {
+      setError("Wpisz przebieg z licznika (same cyfry).");
+      return;
+    }
+    if (value < suggestedStartKm) {
+      setError(`Nie może być mniej niż na starcie (${formatKm(suggestedStartKm)}).`);
+      return;
+    }
+    setLoading(true);
+    const result = await returnVehicle(reservation.id, value);
+    setLoading(false);
+    if (!result.ok) {
+      setError(result.error);
+      toast.error(result.error);
+      return;
+    }
+    toast.success("Zwrot OK — auto wolne");
+    onOpenChange(false);
+    onDone();
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-center text-base text-emerald-900">
+        Start: <span className="font-bold">{formatKm(suggestedStartKm)}</span>
+        <br />
+        Wpisz przebieg przy zwrocie.
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="odo-end" className="text-base">
+          Przebieg przy zwrocie (km)
+        </Label>
+        <Input
+          id="odo-end"
+          inputMode="numeric"
+          enterKeyHint="done"
+          value={odometer}
+          onChange={(e) => {
+            setOdometer(e.target.value.replace(/[^\d]/g, ""));
+            setError(null);
+          }}
+          onFocus={(e) => scrollInputIntoView(e.currentTarget)}
+          className="h-16 text-center text-3xl font-bold tabular-nums"
+          aria-invalid={Boolean(error)}
+        />
+        {error ? (
+          <p className="rounded-xl bg-rose-50 px-3 py-2 text-base text-rose-700">
+            {error}
+          </p>
+        ) : null}
+      </div>
+      <Button
+        type="submit"
+        className="h-14 w-full bg-emerald-600 text-lg font-bold hover:bg-emerald-700"
+        disabled={loading}
+      >
+        {loading ? "Zapisuję…" : "ZWRÓĆ AUTO"}
+      </Button>
+    </form>
+  );
+}
+
+export function ReturnSheet({
+  open,
+  onOpenChange,
+  reservation,
+  suggestedStartKm,
+  onDone,
+}: ReturnProps) {
+  return (
+    <ResponsiveSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Zwróć auto"
+      description="Po zwrocie auto od razu jest wolne dla innych."
+    >
+      {open ? (
+        <ReturnForm
+          key={`${reservation.id}-${suggestedStartKm}`}
+          reservation={reservation}
+          suggestedStartKm={suggestedStartKm}
+          onOpenChange={onOpenChange}
+          onDone={onDone}
+        />
+      ) : null}
+    </ResponsiveSheet>
+  );
+}

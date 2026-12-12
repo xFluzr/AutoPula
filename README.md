@@ -1,0 +1,160 @@
+# AutoPula
+
+System rezerwacji aut służbowych: **Next.js** (App Router, TypeScript) + **Supabase** (Auth Google, PostgreSQL z RLS), wdrożony na **Vercel**. Mobile-first.
+
+- Analiza (część 1): [ANALIZA.md](./ANALIZA.md)
+- Aplikacja: https://auto-pula.vercel.app
+
+## Stack
+
+| Warstwa | Technologia |
+|---------|-------------|
+| Frontend | Next.js 16 (App Router), TypeScript, Tailwind, shadcn/ui |
+| Auth | Supabase Auth, Google OAuth (PKCE), sesja w cookies (`@supabase/ssr`) |
+| Baza | PostgreSQL w Supabase: constrainty, triggery, RLS, funkcje RPC |
+| Testy | `node:test` + PGlite (prawdziwy Postgres w WASM) |
+| CI/CD | GitHub Actions: `Web CI` (lint, typy, testy, build) przy każdym pushu, `Deploy` (Supabase + Vercel) po udanym CI na `main` |
+
+## Struktura
+
+```
+src/                     aplikacja Next.js
+  proxy.ts               odświeża sesję, wpuszcza tylko zalogowanych z dozwolonej domeny
+  app/auth/callback/     wymiana kodu OAuth na sesję
+  lib/api.ts             zapytania i wywołania RPC
+supabase/
+  migrations/            schemat bazy od zera (idempotentne)
+  seed.sql               dane przykładowe (3 auta)
+tests/db/                testy reguł bazy (wymagania 1, 3, 4, 5, 7 + godziny pracy)
+```
+
+## Uruchomienie lokalne
+
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0008), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
+   ```sql
+   SELECT public.set_allowed_email_domain('cepixel.com');
+   -- na czas prac z dodatkowym dostępem z Gmaila:
+   SELECT public.set_allowed_email_domain('cepixel.com,gmail.com');
+   ```
+3. **Logowanie Google:** patrz [Konfiguracja Google OAuth i Supabase](#konfiguracja-google-oauth-i-supabase).
+4. **Aplikacja.** Utwórz plik `.env.local` (git go ignoruje) ze zmiennymi z tabeli niżej, potem:
+   ```bash
+   npm install
+   npm run dev
+   ```
+5. **Admin.** Zaloguj się raz przez Google, potem nadaj sobie rolę (niżej).
+
+Testy (bez Supabase i bez Dockera, Postgres działa w procesie):
+
+```bash
+npm test
+```
+
+## Zmienne środowiskowe
+
+| Zmienna | Gdzie | Opis |
+|---------|-------|------|
+| `NEXT_PUBLIC_SUPABASE_URL` | GitHub Variables, `.env.local` | URL projektu Supabase |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | GitHub Secrets, `.env.local` | Klucz anon (albo nowszy `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`). Publiczny, dostęp ogranicza RLS. **Nigdy `service_role`.** |
+| `ALLOWED_EMAIL_DOMAIN` | GitHub Variables, `.env.local` | Domena firmy, np. `cepixel.com`: konta Google z tej domeny mają dostęp i są rejestrowane automatycznie przy pierwszym logowaniu. Można podać listę po przecinku, np. `cepixel.com,gmail.com` na czas prac; pierwsza domena jest pokazywana w UI. |
+
+Lokalnie wartości są w `.env.local`; `.env`, `.env.*` i `.env*.local` są w `.gitignore`. Produkcyjne wartości trzymamy wyłącznie w GitHubie — workflow `Deploy` kopiuje je do Vercela i bazy (niżej).
+
+Reguła dostępu jest sprawdzana w trzech miejscach:
+1. `/auth/callback` po wymianie kodu: adres spoza domeny → `signOut()` i `/login?error=unauthorized_domain`.
+2. `src/proxy.ts` (w Next.js 16 zastępuje `middleware.ts`) przy każdym żądaniu: brak sesji → `/login`, sesja nieuprawnionego adresu → wylogowanie i ten sam komunikat.
+3. Baza: trigger `on_auth_user_created` nie założy konta spoza `allowed_email_domains`.
+
+## Wdrożenie (GitHub → Supabase + Vercel)
+
+Cała konfiguracja produkcji jest w **GitHub → Settings → Secrets and variables → Actions**. Workflow [`deploy.yml`](./.github/workflows/deploy.yml) uruchamia się po udanym `Web CI` na `main` (albo ręcznie: **Actions → Deploy → Run workflow**) i:
+
+1. **Supabase:** `supabase db push --include-seed` (migracje + seed), `set_allowed_email_domain(ALLOWED_EMAIL_DOMAIN)`, opcjonalnie Site URL, Redirect URLs i klucze Google przez Management API.
+2. **Vercel:** kopiuje zmienne z GitHuba do projektu Vercel (production + preview), buduje i wdraża produkcję przez Vercel CLI.
+
+Automatyczne deploye Vercela z gita są wyłączone w `vercel.json`, żeby produkcję zawsze budował ten workflow z aktualnymi zmiennymi. Zmiany zmiennych **nie** wprowadza się w panelu Vercela, tylko w GitHubie (panel zostanie nadpisany przy kolejnym deployu).
+
+| Nazwa | Rodzaj | Skąd wziąć |
+|-------|--------|------------|
+| `ALLOWED_EMAIL_DOMAIN` | Variable | Domeny firmy po przecinku, np. `cepixel.com,jobiren.com` |
+| `NEXT_PUBLIC_SUPABASE_URL` | Variable | Supabase → Project Settings → Data API → Project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Secret | Supabase → Project Settings → API Keys → publishable / anon (**nie** `service_role`) |
+| `SUPABASE_DB_URL` | Secret | Supabase → Connect → Session pooler → URI (z hasłem bazy) |
+| `VERCEL_TOKEN` | Secret | Vercel → Account Settings → Tokens |
+| `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Secret | `npx vercel link` lokalnie → plik `.vercel/project.json` (`orgId`, `projectId`) |
+| `SITE_URL` | Variable, opcjonalnie | `https://<aplikacja>.vercel.app` |
+| `SUPABASE_PROJECT_REF` | Variable, opcjonalnie | identyfikator z adresu `https://<ref>.supabase.co` |
+| `SUPABASE_ACCESS_TOKEN` | Secret, opcjonalnie | supabase.com → Account → Access Tokens |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Secret, opcjonalnie | Google Cloud → Clients |
+| `EXTRA_REDIRECT_URLS` | Variable, opcjonalnie | dodatkowe adresy powrotu po przecinku |
+
+Bez opcjonalnych wartości Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase (sekcja niżej).
+
+**Zmiana domen bez SQL i bez panelu Vercela:** zmień `ALLOWED_EMAIL_DOMAIN` w GitHub Variables → **Actions → Deploy → Run workflow**.
+
+## Konfiguracja Google OAuth i Supabase
+
+1. **Google Cloud Console** → APIs & Services (Google Auth Platform):
+   - **Branding:** nazwa aplikacji i e-mail kontaktowy.
+   - **Audience:** w trybie *Testing* zalogują się tylko adresy z listy *Test users*; po **Publish app** (*In production*) każdy (aplikacja prosi tylko o email/profil, weryfikacja Google nie jest potrzebna). Kto faktycznie wejdzie, decyduje i tak `ALLOWED_EMAIL_DOMAIN`. Przy Google Workspace można też ustawić *Internal*, wtedy Google sam ogranicza logowanie do kont firmy.
+   - **Clients → Create client → Web application:**
+     - Authorized JavaScript origins: `https://<twoja-aplikacja>.vercel.app`, `http://localhost:3000`
+     - Authorized redirect URIs: `https://<projekt>.supabase.co/auth/v1/callback`
+2. **Supabase → Authentication → Sign In / Providers → Google:** włącz, wklej Client ID i Client Secret. Logowanie e-mail/hasło można wyłączyć: aplikacja go nie używa.
+3. **Supabase → Authentication → URL Configuration:**
+   - **Site URL:** `https://<twoja-aplikacja>.vercel.app`
+   - **Redirect URLs:** `https://<twoja-aplikacja>.vercel.app/**`, `http://localhost:3000/**`
+4. **Rola admin po pierwszym logowaniu.** Pierwsze logowanie zakłada profil z rolą `employee`. W SQL Editor:
+   ```sql
+   UPDATE public.profiles SET role = 'admin' WHERE email = 'ty@twojadomena.pl';
+   ```
+   Odśwież aplikację: pojawi się panel administratora.
+
+## Dane przykładowe (`supabase/seed.sql`)
+
+- 3 auta z analizy i 12 wyjazdów z tygodnia 16–20.11.2026 (zakończone, z licznikami), więc raport za listopad 2026 pokazuje dane z analizy.
+- Konta demo `@firma.pl`: Anna K., Piotr M., Marek W., Tomasz R., Ewa S., Kasia L. oraz `admin@firma.pl` (admin). Służą tylko jako historia rezerwacji: nie mają hasła ani tożsamości Google, nikt się na nie nie loguje. Celowo są na domenie spoza `ALLOWED_EMAIL_DOMAIN`: gdyby leżały na domenie firmy, prawdziwa osoba o tym samym adresie po zalogowaniu przez Google mogłaby przejąć konto demo (Supabase łączy tożsamości po adresie e-mail), łącznie z rolą admina.
+- Seed jest idempotentny; historia nie jest dodawana do bazy, w której auta mają już inny stan licznika.
+
+## Dostęp dla rekrutacji
+
+Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixel.com`, na czas prac także `gmail.com`. Konto testowe administratora: _(uzupełnij adres)_.
+
+## Role
+
+- **Pracownik:** widzi zajętość wszystkich aut, rezerwuje (także na kilka dni), odbiera i zwraca auto z odczytem licznika, przedłuża o 30/60 min, anuluje własne rezerwacje. Widzi tylko własne przebiegi.
+- **Administrator:** dodatkowo oznacza auto „w serwisie” na wybrany okres, anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny z eksportem CSV.
+
+## Najważniejsze decyzje techniczne
+
+- **Reguły w bazie, nie w formularzu.** Zakaz nakładania się rezerwacji to `EXCLUDE USING gist` na `tstzrange(planned_start, effective_end)`. Dwie osoby w tej samej sekundzie: jedna dostaje auto, druga błąd `23P01`.
+- **Wcześniejszy zwrot zwalnia auto od razu.** `effective_end = COALESCE(actual_end, planned_end)` jest kolumną wyliczaną, więc zwrot skraca blokadę w tym samym zapisie.
+- **Licznik nie cofa się.** Trigger przy wydaniu sprawdza stan względem poprzedniego zwrotu (z `SELECT … FOR UPDATE` przeciw wyścigom), CHECK pilnuje, by zwrot ≥ wydanie, a drugi trigger blokuje ręczne cofnięcie licznika auta.
+- **Wydanie i zwrot przez funkcje RPC** (`SECURITY DEFINER`, sprawdzają `auth.uid()` i rolę), a nie przez bezpośredni `UPDATE` z klienta.
+- **Prywatność liczników.** Tabela `vehicles` jest czytelna tylko w kolumnach publicznych. Stan licznika zwraca `vehicle_odometers()`: adminowi wszystkie, pracownikowi tylko auta, które ma zarezerwowane.
+- **Dostęp sprawdzany podwójnie.** Trigger na `auth.users` nie tworzy konta spoza domeny, a proxy i callback wylogowują sesję spoza `ALLOWED_EMAIL_DOMAIN`.
+- **Godziny wydawania aut.** Wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw), wymuszone triggerem. Serwis bez ograniczeń.
+- **Testy na prawdziwym Postgresie.** PGlite uruchamia te same migracje co produkcja, bez Dockera, także w GitHub Actions przy każdym pushu.
+
+## Zmiany względem analizy
+
+| Analiza | Aplikacja | Dlaczego |
+|---------|-----------|----------|
+| Osobne API w Go | Tylko Supabase (RLS + RPC) | Mniej ruchomych części, uprawnienia w jednym miejscu (baza), darmowy plan |
+| Domena wpisana w SQL | Domena z ENV (`ALLOWED_EMAIL_DOMAIN`) + `set_allowed_email_domain()` | Wymaganie 1: domena w zmiennej środowiskowej |
+| Licznik auta jawny dla wszystkich | Kolumny publiczne + `vehicle_odometers()` | Wymaganie 5: liczniki tylko swoje |
+| Brak reguły godzin | Trigger pn–pt 8:00–18:00 | Treść zadania: auta dostępne w dni robocze 8–18. Ogranicza blokady „na wszelki wypadek” po godzinach |
+| Jawne uprawnienia tabel nie były potrzebne | Migracja 0005 z GRANT | Nowy projekt Supabase nie nadał ich domyślnie (błąd 403 na `profiles`) |
+
+## Znane ograniczenia
+
+- Brak listy oczekujących z powiadomieniem i historii zmian rezerwacji (mile widziane, poza MVP).
+- No-show nie jest zamykany automatycznie: admin anuluje ręcznie.
+- Godziny pracy w UI liczone w strefie przeglądarki. Rozstrzyga baza (Europe/Warsaw).
+- Rezerwacja pt → pn jest dozwolona (początek i koniec w dni robocze), więc auto może być poza firmą w weekend.
+- Raport rozlicza przejazd w miesiącu faktycznego zwrotu.
+
+## Korzystanie z AI
+
+_(Opisz własnymi słowami, z jakich narzędzi korzystałeś i do czego.)_ Przykład: asystent AI pomagał przy szkielecie UI, SQL i testach. Każdą zmianę weryfikowałem przez `tsc`, ESLint, testy bazy i build, a reguły biznesowe (nakładanie się, licznik, RLS) są pokryte testami uruchamianymi w CI.

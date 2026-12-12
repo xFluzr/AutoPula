@@ -1,0 +1,113 @@
+# Czy kupić czwarte auto?
+
+Analiza floty i projekt systemu rezerwacji. Dane: tydzień 16–20.11.
+
+## Werdykt: NIE
+
+| Metryka | Wartość |
+|---------|---------|
+| Faktyczne wykorzystanie floty | **42,9%** |
+| Rezerwacji to puste blokady | **33,4%** |
+| Próśb z czatu dało się obsłużyć | **4/4** |
+| Wykorzystanie przy pełnym popycie | **52,3%** |
+| Czwarte auto | ok. 120 tys. zł |
+
+Flota nie jest przeciążona, tylko źle zarządzana. Auta stoją na parkingu, a w arkuszu są „zajęte”.
+
+## 1. Liczby
+
+Pojemność: 3 auta × 10 h (8:00–18:00) × 5 dni = **150 h**.
+Faktyczne = od początku rezerwacji do faktycznego zwrotu (np. #1: 8:00 → 12:30 = 4 h 30 m; spóźnienia #3 i #7 liczone w całości).
+Puste blokady = czas od zwrotu do końca rezerwacji (#1: 12:30 → 18:00 = 5 h 30 m).
+Popyt łączny = faktyczne + godziny próśb z czatu (wt: 3 h + 3 h, czw: 6 h + 2 h).
+
+| Dzień | Zarezerw. | Faktyczne | Puste blokady | Nieobsł. (czat) | Popyt łączny |
+|-------|-----------|-----------|---------------|-----------------|--------------|
+| Pon 16.11 | 24 h | 18 h 20 m | 5 h 50 m | 0 h | 61,1% |
+| Wt 17.11 | 30 h | 17 h 35 m | 12 h 25 m | 6 h | 78,6% |
+| Śr 18.11 | 8 h | 7 h 50 m | 0 h 30 m | 0 h | 26,1% |
+| Czw 19.11 | 30 h | 16 h 40 m | 13 h 20 m | 8 h | 82,2% |
+| Pt 20.11 | 4 h | 4 h | 0 h | 0 h | 13,3% |
+| **RAZEM** | **96 h (64,0%)** | **64 h 25 m (42,9%)** | **32 h 05 m (33,4%)** | **14 h** | **78 h 25 m (52,3%)** |
+
+Wszystkie 4 prośby z czatu dało się obsłużyć obecnymi autami, bo auta wracały wcześniej:
+
+| Prośba | Wolne auto | Od kiedy wolne |
+|--------|-----------|----------------|
+| wt Marek W. 13–16 | Octavia | 11:45 (#4) |
+| wt Anna K. 14–17 | Corolla | 13:00 (#5) |
+| czw Piotr M. 11–17 | Octavia | 10:30 (#9) |
+| czw Kasia L. 13–15 | Transporter | 12:15 (#11) |
+ Czwarte auto obniżyłoby wykorzystanie do ok. **39%** (78 h 25 m z 200 h).
+
+## 2. Przyczyna i rozwiązanie
+
+**Przyczyna:** 5 krótkich wyjazdów zarezerwowano na cały dzień (#1, #4, #5, #9, #11) → 30 h pustych blokad, czyli 93,5% wszystkich strat (30 h z 32 h 05 m). Arkusz nie pokazuje zwrotu ani nie pozwala łatwo przedłużyć rezerwacji.
+
+**Jak aplikacja usuwa problem:**
+
+1. Zwrot zwalnia slot od razu (stan licznika w telefonie).
+2. Rezerwacja <30 s, krótkie domyślne przedziały, „Przedłuż o 30/60 min”.
+3. Raport miesięczny: godziny zarezerwowane vs faktyczne na osobę.
+
+## 3. Scenariusz awarii: 2 auta
+
+Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania godzin: ok. **81%** popytu; po przesunięciu do ~90%. Braki w 3 dni po 3,5–5,75 h → lista oczekujących + dowynajęcie na wt/czw, nie zakup 4. auta.
+
+## 4. Przypadki brzegowe (MVP)
+
+| # | Sytuacja | Zachowanie |
+|---|----------|------------|
+| 1 | Wcześniejszy zwrot | `actual_end` skraca blokadę, slot wolny od razu |
+| 2 | Spóźnienie, ktoś czeka | Zapis zwrotu bez blokady, ostrzeżenie dla następnej osoby i admina |
+| 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
+| 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
+| 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg miesiąca zakończenia |
+| 6 | Auto w serwisie | Wpis `maintenance`; kolidujące wyjazdy anulować z powodem |
+| 7 | Admin anuluje cudzą | Status `cancelled`, kto/kiedy/dlaczego |
+| 8 | Licznik cofnięty | Odrzucone w bazie; formularz podpowiada ostatni stan |
+| 9 | No-show | Po 30 min oznaczenie; admin zwalnia jednym kliknięciem |
+| 10 | Konto spoza domeny | Odrzucone wg `ALLOWED_EMAIL_DOMAIN` |
+| 11 | Odczyt cudzych przebiegów | Tylko własne `trip_logs` (+ admin) |
+| 12 | Zwrot na przełomie miesiąca | Rozliczenie wg `actual_end`, bez dublowania km |
+| 13 | Rezerwacja poza 8:00–18:00 lub w weekend | Odrzucona w bazie (trigger); serwis admina bez ograniczeń |
+| 14 | Przedłużenie, gdy następna osoba już zarezerwowała | Odrzucone (`EXCLUDE`), czytelny komunikat w aplikacji |
+
+## 5. Model danych
+
+SQL: `supabase/migrations/` (odtwarza bazę od zera, migracje idempotentne).
+
+| Tabela | Najważniejsze pola |
+|--------|--------------------|
+| `profiles` | `id` (= `auth.users.id`), `email`, `full_name`, `role` (`employee`/`admin`) |
+| `vehicles` | `name`, `plate_number`, `current_odometer_km`, `is_active` |
+| `reservations` | `vehicle_id`, `user_id`, `type` (`trip`/`maintenance`), `status`, `planned_start/end`, `actual_start/end`, `effective_end` = `COALESCE(actual_end, planned_end)`, `cancelled_by`, `cancel_reason` |
+| `trip_logs` | `reservation_id`, `user_id`, `vehicle_id`, `odometer_start_km`, `odometer_end_km`, `distance_km` (wyliczany) |
+| `allowed_email_domains` | dozwolona domena (z `ALLOWED_EMAIL_DOMAIN`) |
+
+Kluczowe ograniczenia:
+
+- `EXCLUDE USING gist` na `[planned_start, effective_end)` dla aktywnych rezerwacji tego samego auta. Wcześniejszy zwrot skraca `effective_end`, więc zwalnia auto od razu.
+- Trigger: `odometer_start_km` ≥ `vehicles.current_odometer_km`, `odometer_end_km` ≥ `odometer_start_km`, licznika auta nie da się cofnąć.
+- Trigger: wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw).
+- Trigger na `auth.users`: konto spoza dozwolonej domeny nie powstaje.
+- RLS: zajętość aut widzą wszyscy, liczniki i przebiegi tylko własne, admin wszystko.
+- CHECK: role, statusy, `planned_end > planned_start`.
+
+## 6. Zakres MVP
+
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s (także kilkudniowa), wydanie/zwrot z walidacją licznika, panel admina + CSV, migracje, testy CI.
+
+**Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, automatyczny no-show (#9 — na razie admin anuluje ręcznie). Lista oczekujących i historia zmian rezerwacji: po MVP.
+
+## 7. Metryki po miesiącu
+
+| Metryka | Teraz | Cel |
+|---------|-------|-----|
+| Puste rezerwacje | 33,4% | <10% |
+| Nieobsłużone wyjazdy | 4 / tydzień | max 1 / miesiąc |
+| Faktyczne wykorzystanie | 42,9% | <75–80% |
+| Zgodność liczników | brak | 100% |
+| Rezerwacja / zwrot | arkusz | <30 s / >90% w 15 min |
+
+Powrót do tematu zakupu: wykorzystanie >80% przez 3 tygodnie przy pustych rezerwacjach <10% i powtarzających się odmowach.
