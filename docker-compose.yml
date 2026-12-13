@@ -1,0 +1,22 @@
+# Aplikacja w Dockerze do lokalnych testów. Supabase uruchamia Supabase CLI (make local-up),
+# a ten plik dokłada tylko aplikację Next.js w jego sieci. Całość: make local
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: autopula-local
+    container_name: autopula_app
+    ports:
+      - "3000:3000"
+    # Klucze lokalnego Supabase zapisuje make local-up (to nie są sekrety produkcyjne).
+    env_file: .env.development.local
+    environment:
+      SUPABASE_UPSTREAM: supabase_kong_autopula:8000
+    networks:
+      - supabase
+
+networks:
+  supabase:
+    name: supabase_network_autopula
+    external: true

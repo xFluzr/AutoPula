@@ -13,6 +13,7 @@ System rezerwacji aut służbowych: **Next.js** (App Router, TypeScript) + **Sup
 | Auth | Supabase Auth, Google OAuth (PKCE), sesja w cookies (`@supabase/ssr`) |
 | Baza | PostgreSQL w Supabase: constrainty, triggery, RLS, funkcje RPC |
 | Testy | `node:test` + PGlite (prawdziwy Postgres w WASM) |
+| Lokalnie | Docker: Supabase CLI (ten sam stos co produkcja) + kontener aplikacji |
 | CI/CD | GitHub Actions: `Web CI` (lint, typy, testy, build) przy każdym pushu, `Deploy` (Supabase + Vercel) po udanym CI na `main` |
 
 ## Struktura
@@ -22,34 +23,77 @@ src/                     aplikacja Next.js
   proxy.ts               odświeża sesję, wpuszcza tylko zalogowanych z dozwolonej domeny
   app/auth/callback/     wymiana kodu OAuth na sesję
   lib/api.ts             zapytania i wywołania RPC
+  components/admin/      raport, rezerwacje + harmonogram, flota/serwis, użytkownicy
 supabase/
-  migrations/            schemat bazy od zera (idempotentne)
-  seed.sql               dane przykładowe (3 auta)
-tests/db/                testy reguł bazy (wymagania 1, 3, 4, 5, 7 + godziny pracy)
+  migrations/            schemat bazy od zera, 0001 → 0015 (idempotentne)
+  seed.sql               dane przykładowe: 3 auta, tydzień z analizy, prośby z czatu
+  demo/produkcja.sql     dane demo dla produkcji (ręcznie, SQL Editor)
+  local/dev.sql          tylko lokalnie: hasła kont testowych i scenariusze
+  config.jsonc           konfiguracja lokalnego Supabase (Supabase CLI)
+docker/, docker-compose.yml   aplikacja w kontenerze do lokalnych testów
+scripts/local.sh         make local / local-up / local-reset / scenario …
+tests/db/                testy reguł bazy (PGlite)
 ```
 
-## Uruchomienie lokalne
+## Uruchomienie lokalne (Docker)
 
-1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0015), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
-2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
-   ```sql
-   SELECT public.set_allowed_email_domain('cepixel.com');
-   -- na czas prac z dodatkowym dostępem z Gmaila:
-   SELECT public.set_allowed_email_domain('cepixel.com,gmail.com');
-   ```
-3. **Logowanie Google:** patrz [Konfiguracja Google OAuth i Supabase](#konfiguracja-google-oauth-i-supabase).
-4. **Aplikacja.** Utwórz plik `.env.local` (git go ignoruje) ze zmiennymi z tabeli niżej, potem:
-   ```bash
-   npm install
-   npm run dev
-   ```
-5. **Admin.** Zaloguj się raz przez Google, potem nadaj sobie rolę (niżej).
+Wszystko na własnym komputerze, bez konta Supabase i bez Google: baza Supabase i aplikacja działają w Dockerze, logowanie kontami testowymi z hasłem. Bazę można psuć i resetować bez ruszania produkcji.
 
-Testy (bez Supabase i bez Dockera, Postgres działa w procesie):
+**Wymagania:** Docker (Docker Desktop albo Docker Engine), Node.js 20+ (`npx supabase` z devDependencies), `make` i `bash` (na Windows: WSL2). `psql` nie jest potrzebny. Wolne porty: 3000 (aplikacja), 54321–54324 (Supabase).
+
+```bash
+npm ci          # m.in. Supabase CLI
+make local      # Supabase w Dockerze (migracje + seed + konta testowe) i aplikacja w kontenerze
+```
+
+Pierwsze uruchomienie pobiera obrazy (kilka minut), kolejne trwa kilkanaście sekund. Potem:
+
+- **Aplikacja:** http://localhost:3000. Na `/login` są przyciski kont testowych (hasło `test1234`): pracownicy Anna K., Piotr M., Marek W., Ewa S. oraz **Admin Biura** (`admin@firma.pl`).
+- **Podgląd bazy (Supabase Studio):** http://127.0.0.1:54323.
+
+| Polecenie | Co robi |
+|-----------|---------|
+| `make local` | Wszystko: Supabase + aplikacja w Dockerze |
+| `make local-up` | Sam Supabase; aplikację uruchamiasz z hosta: `npm run dev` (szybsze przeładowanie przy zmianach w kodzie) |
+| `make local-app` | Sama aplikacja w kontenerze (przebudowuje obraz po zmianach w kodzie) |
+| `make local-logs` | Logi aplikacji w kontenerze |
+| `make local-reset` | Baza od zera: migracje, seed, konta testowe |
+| `make local-status` | Adresy i klucze lokalnego Supabase |
+| `make local-down` | Zatrzymuje wszystko; `npm run dev` wraca do `.env.local` |
+
+Scenariusze ustawiają „teraz” niezależnie od dnia i godziny (także w weekend i wieczorem). Każdy zajmuje auta, więc najlepiej uruchamiać je pojedynczo, po `make local-reset`:
+
+| Polecenie | Co testuje |
+|-----------|------------|
+| `make scenario S=odbior` | Rezerwacja od teraz → przepustka → licznik → zwrot |
+| `make scenario S=w-trasie` | Auto w trasie: zwrot, przedłużenie |
+| `make scenario S=spoznienie` | Spóźniony zwrot, gdy na auto czeka Piotr M. |
+| `make scenario S=noshow` | Rezerwacja bez odbioru wygasa, auto wraca do puli |
+| `make scenario S=zajete` | Wszystkie auta zajęte przez innych. W dzień roboczy 8–18 można się zapisać na listę oczekujących, a jako admin zwolnić auto kliknięciem w harmonogram: przyjdzie powiadomienie |
+| `make scenario S=jutro` | Rezerwacja na najbliższy wolny termin w dzień roboczy, odbiór jeszcze zablokowany |
+
+Domyślnie scenariusz dotyczy Anny K.; inna osoba: `U=piotr` (anna, piotr, marek, tomasz, ewa, kasia, admin).
+
+**Jak to działa.** `make local-up` uruchamia Supabase CLI (`supabase/config.jsonc`), wgrywa migracje i `seed.sql`, potem `supabase/local/dev.sql` (hasła kont testowych i scenariusze) i zapisuje klucze lokalnego Supabase do `.env.development.local`. Kontener aplikacji (`docker/Dockerfile`, `next dev`) działa w sieci Dockera Supabase i ma tunel `127.0.0.1:54321` → Supabase, więc przeglądarka i serwer Next używają tego samego adresu. Logowanie hasłem pokazuje się tylko przy `NEXT_PUBLIC_DEV_LOGIN=1` **i** Supabase na localhost; `dev.sql` nie jest w seedzie ani w migracjach, więc nie trafi na produkcję. Klucze w `.env.development.local` to publiczne klucze demo Supabase CLI, nie produkcyjne.
+
+Testy (bez Dockera, Postgres działa w procesie):
 
 ```bash
 npm test
 ```
+
+## Własny projekt Supabase (jak produkcja)
+
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0015), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
+   ```sql
+   SELECT public.set_allowed_email_domain('jakubjaszcz.pl');
+   -- kilka domen naraz, np. na czas prac:
+   SELECT public.set_allowed_email_domain('jakubjaszcz.pl,gmail.com');
+   ```
+3. **Logowanie Google:** patrz [Konfiguracja Google OAuth i Supabase](#konfiguracja-google-oauth-i-supabase).
+4. **Aplikacja.** Utwórz plik `.env.local` (git go ignoruje) ze zmiennymi z tabeli niżej, potem `npm ci && npm run dev`.
+5. **Admin.** Zaloguj się raz przez Google, potem nadaj sobie rolę (niżej).
 
 ## Zmienne środowiskowe
 
@@ -57,9 +101,10 @@ npm test
 |---------|-------|------|
 | `NEXT_PUBLIC_SUPABASE_URL` | GitHub Variables, `.env.local` | URL projektu Supabase |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | GitHub Secrets, `.env.local` | Klucz anon (albo nowszy `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`). Publiczny, dostęp ogranicza RLS. **Nigdy `service_role`.** |
-| `ALLOWED_EMAIL_DOMAIN` | GitHub Variables, `.env.local` | Domena firmy, np. `cepixel.com`: konta Google z tej domeny mają dostęp i są rejestrowane automatycznie przy pierwszym logowaniu. Można podać listę po przecinku, np. `cepixel.com,gmail.com` na czas prac; pierwsza domena jest pokazywana w UI. |
+| `ALLOWED_EMAIL_DOMAIN` | GitHub Variables, `.env.local` | Domena firmy, np. `jakubjaszcz.pl`: konta Google z tej domeny mają dostęp i są rejestrowane automatycznie przy pierwszym logowaniu. Można podać listę po przecinku; pierwsza domena jest pokazywana w UI. |
+| `NEXT_PUBLIC_DEV_LOGIN` | tylko `.env.development.local` (pisze go `make local-up`) | `1` = przyciski kont testowych na `/login`. Działa wyłącznie z Supabase na localhost. |
 
-Lokalnie wartości są w `.env.local`; `.env`, `.env.*` i `.env*.local` są w `.gitignore`. Produkcyjne wartości trzymamy wyłącznie w GitHubie — workflow `Deploy` kopiuje je do Vercela i bazy (niżej).
+Dla własnego projektu wartości są w `.env.local` (lokalny Docker pisze własny `.env.development.local`, który `next dev` czyta przed `.env.local`); `.env`, `.env.*` i `.env*.local` są w `.gitignore`. Produkcyjne wartości trzymamy wyłącznie w GitHubie — workflow `Deploy` kopiuje je do Vercela i bazy (niżej).
 
 Reguła dostępu jest sprawdzana w trzech miejscach:
 1. `/auth/callback` po wymianie kodu: adres spoza domeny → `signOut()` i `/login?error=unauthorized_domain`.
@@ -98,7 +143,7 @@ Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase
    - **Clients → Create client → Web application:**
      - Authorized JavaScript origins: `https://<twoja-aplikacja>.vercel.app`, `http://localhost:3000`
      - Authorized redirect URIs: `https://<projekt>.supabase.co/auth/v1/callback`
-2. **Supabase → Authentication → Sign In / Providers → Google:** włącz, wklej Client ID i Client Secret. Logowanie e-mail/hasło można wyłączyć: aplikacja go nie używa.
+2. **Supabase → Authentication → Sign In / Providers → Google:** włącz, wklej Client ID i Client Secret. Logowanie e-mail/hasło można na produkcji wyłączyć: używa go tylko lokalne środowisko testowe.
 3. **Supabase → Authentication → URL Configuration:**
    - **Site URL:** `https://<twoja-aplikacja>.vercel.app`
    - **Redirect URLs:** `https://<twoja-aplikacja>.vercel.app/**`, `http://localhost:3000/**`
@@ -112,7 +157,7 @@ Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase
 
 - 3 auta z analizy i 12 wyjazdów z tygodnia 16–20.11.2026 (zakończone, z licznikami), więc raport za listopad 2026 pokazuje dane z analizy (raport tygodniowy za 16–22.11: 1521 km, wykorzystanie 42,9%).
 - 4 prośby z czatu z 17 i 19.11, których nikt nie obsłużył (Marek W., Anna K., Piotr M., Kasia L.): wpisy listy oczekujących ze statusem „wygasła”. Raport pokazuje je jako „Nieobsłużone prośby” (4, łącznie 14 h popytu), czyli KPI z analizy „4 / tydzień → max 1 / miesiąc”.
-- Konta demo `@firma.pl`: Anna K., Piotr M., Marek W., Tomasz R., Ewa S., Kasia L. oraz `admin@firma.pl` (admin). Służą tylko jako historia rezerwacji: nie mają hasła ani tożsamości Google, nikt się na nie nie loguje. Celowo są na domenie spoza `ALLOWED_EMAIL_DOMAIN`: gdyby leżały na domenie firmy, prawdziwa osoba o tym samym adresie po zalogowaniu przez Google mogłaby przejąć konto demo (Supabase łączy tożsamości po adresie e-mail), łącznie z rolą admina.
+- Konta demo `@firma.pl`: Anna K., Piotr M., Marek W., Tomasz R., Ewa S., Kasia L. oraz `admin@firma.pl` (admin). W seedzie służą tylko jako historia rezerwacji: nie mają hasła ani tożsamości Google. Hasło `test1234` dostają wyłącznie w lokalnym Dockerze (`supabase/local/dev.sql`). Celowo są na domenie spoza `ALLOWED_EMAIL_DOMAIN`: gdyby leżały na domenie firmy, prawdziwa osoba o tym samym adresie po zalogowaniu przez Google mogłaby przejąć konto demo (Supabase łączy tożsamości po adresie e-mail), łącznie z rolą admina.
 - Zaplanowany tydzień 14–18.12.2026 w tym samym układzie co listopad (12 rezerwacji `booked`, w tym całodniowe „na wszelki wypadek”). Konta demo nikt nie odbiera, więc 30 min po starcie każda rezerwacja wygasa i auto wraca do puli: tak widać regułę no-show w działaniu.
 - Seed jest idempotentny; historia nie jest dodawana do bazy, w której auta mają już inny stan licznika.
 
@@ -148,9 +193,10 @@ Zmiana domeny nie usuwa kont: rezerwacje, przejazdy i raporty zostają, a konta 
 - **Role nadawane w aplikacji** (migracja 0015). Rola zmienia się tylko przez `set_user_role()`; bezpośredni `UPDATE` na `profiles` jest odebrany, więc zasad nie da się obejść z przeglądarki. Admin nie odbierze roli sobie (blokada wierszy chroni też przed dwoma adminami odbierającymi sobie role naraz), więc w bazie zawsze zostaje admin. Konto demo (`demo.…`) nie zostanie adminem. Profil zapisuje, kto i kiedy ostatnio zmienił rolę.
 - **Zwalnianie auta z harmonogramu.** Paski na wykresie dnia są przyciskami: admin klika rezerwację, widzi szczegóły i historię, podaje powód i zwalnia auto. To ta sama funkcja `cancel_reservation()` co z listy, więc lista oczekujących dostaje powiadomienie tak samo.
 - **Raport za tydzień / miesiąc / rok** (migracja 0014). Jedna funkcja `fleet_report(okres, dzień)` liczy wszystkie skale; granice okresu w czasie `Europe/Warsaw`, tydzień od poniedziałku. Wykorzystanie = faktyczne godziny jazdy / (aktywne auta × dni robocze × 10 h), jak w analizie, więc tydzień 16–22.11 daje dokładnie 42,9%. `monthly_report` zostaje jako nakładka dla zgodności.
-- **Historia zmian rezerwacji** (migracja 0012). Trigger na `reservations` zapisuje w `reservation_events` każdą zmianę: utworzenie, odbiór i zwrot z licznikiem, przedłużenie, zmianę terminu, anulowanie z powodem, wygaśnięcie. Trigger zamiast logowania w aplikacji, bo obejmuje każdą ścieżkę zapisu (RPC, serwis, bezpośredni UPDATE admina). Autor to `auth.uid()` z rolą w chwili zmiany; wygasanie no-show jest oznaczone jako „System”, a nie jako użytkownik, którego zapytanie je uruchomiło. Historię widzi właściciel rezerwacji (dotknięcie przejazdu) i admin (przycisk „Historia”); klient nie może jej dopisać ani zmienić.
+- **Historia zmian rezerwacji** (migracja 0012). Trigger na `reservations` zapisuje w `reservation_events` każdą zmianę: utworzenie, odbiór i zwrot z licznikiem, przedłużenie, zmianę terminu, anulowanie z powodem, wygaśnięcie. Trigger zamiast logowania w aplikacji, bo obejmuje każdą ścieżkę zapisu (RPC, serwis, bezpośredni UPDATE admina). Autor to `auth.uid()` z rolą w chwili zmiany; wygasanie no-show jest oznaczone jako „System”, a nie jako użytkownik, którego zapytanie je uruchomiło. Historię widzi właściciel rezerwacji (dotknięcie przejazdu) i admin (klik w pasek harmonogramu albo „Szczegóły” na liście); klient nie może jej dopisać ani zmienić.
 - **Serwis anuluje kolidujące rezerwacje** (migracja 0011). Trigger przy zapisie lub wydłużeniu serwisu ustawia zaplanowanym wyjazdom w tym czasie `cancelled`, `cancelled_by` = admin i powód „Auto w serwisie od–do”, który pracownik widzi na liście wyjazdów. Auta w trasie nie da się wysłać na serwis: zapis jest odrzucany, dopóki wyjazd się nie skończy albo admin go nie anuluje. Przed zapisem admin widzi listę rezerwacji do anulowania.
 - **Testy na prawdziwym Postgresie.** PGlite uruchamia te same migracje co produkcja, bez Dockera, także w GitHub Actions przy każdym pushu.
+- **Lokalne środowisko w Dockerze.** Supabase CLI daje ten sam stos co produkcja (Postgres, GoTrue, PostgREST), więc migracje i RLS działają lokalnie identycznie. Aplikacja ma osobny kontener tylko do testów; produkcję buduje Vercel.
 
 ## Zmiany względem analizy
 

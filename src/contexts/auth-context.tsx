@@ -22,6 +22,8 @@ type AuthContextValue = {
   /** Np. "@cepixel.com lub @gmail.com" — do komunikatów. */
   allowedDomainsLabel: string;
   loginWithGoogle: (next: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Tylko lokalne środowisko testowe (konta demo z hasłem, patrz supabase/local/dev.sql). */
+  loginWithPassword: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   logout: () => Promise<void>;
   isAdmin: boolean;
 };
@@ -99,6 +101,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [configured],
   );
 
+  const loginWithPassword = useCallback(
+    async (email: string, password: string) => {
+      if (!configured) return { ok: false as const, error: SUPABASE_ENV_MISSING };
+      const { error: authError } = await getSupabaseBrowserClient().auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (authError) return { ok: false as const, error: authError.message };
+      return { ok: true as const };
+    },
+    [configured],
+  );
+
   const logout = useCallback(async () => {
     if (!configured) return;
     await getSupabaseBrowserClient().auth.signOut();
@@ -112,10 +127,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       error,
       allowedDomainsLabel,
       loginWithGoogle,
+      loginWithPassword,
       logout,
       isAdmin: user?.role === "admin",
     }),
-    [user, loading, error, allowedDomainsLabel, loginWithGoogle, logout],
+    [user, loading, error, allowedDomainsLabel, loginWithGoogle, loginWithPassword, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
