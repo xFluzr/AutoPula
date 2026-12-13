@@ -30,7 +30,7 @@ tests/db/                testy reguł bazy (wymagania 1, 3, 4, 5, 7 + godziny pr
 
 ## Uruchomienie lokalne
 
-1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0010), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0011), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
 2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
    ```sql
    SELECT public.set_allowed_email_domain('cepixel.com');
@@ -125,7 +125,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 ## Role
 
 - **Pracownik:** widzi zajętość wszystkich aut, rezerwuje (także na kilka dni), odbiera i zwraca auto z odczytem licznika, przedłuża o 30/60 min, anuluje własne rezerwacje. Widzi tylko własne przebiegi.
-- **Administrator:** dodatkowo oznacza auto „w serwisie” na wybrany okres, anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny: dla każdego pracownika łączne km i lista wyjazdów (data, auto, cel, liczniki), nieodebrane rezerwacje, eksport CSV (średnik + BOM, otwiera się poprawnie w polskim Excelu).
+- **Administrator:** dodatkowo oznacza auto „w serwisie” na wybrany okres (zaplanowane wyjazdy w tym czasie anulują się same, z powodem), anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny: dla każdego pracownika łączne km i lista wyjazdów (data, auto, cel, liczniki), nieodebrane rezerwacje, eksport CSV (średnik + BOM, otwiera się poprawnie w polskim Excelu).
 
 ## Najważniejsze decyzje techniczne
 
@@ -139,6 +139,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 - **Rezerwacja o dowolnej porze, termin 8–18.** Formularz: dzień → godzina → na ile → cel → wolne auto (zajętość liczona dla wybranego przedziału). Odbiór najwcześniej 15 min przed startem (migracja 0010), żeby rezerwacja na jutro nie pozwalała zabrać auta dziś.
 - **Przepustka dla portiera.** Pełnoekranowy ekran w telefonie: zielony (wydaj kluczyk), pomarańczowy (za wcześnie), czerwony (wygasła). Bez trzeciej roli w systemie.
 - **Godziny wydawania aut.** Wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw), wymuszone triggerem. Serwis bez ograniczeń.
+- **Serwis anuluje kolidujące rezerwacje** (migracja 0011). Trigger przy zapisie lub wydłużeniu serwisu ustawia zaplanowanym wyjazdom w tym czasie `cancelled`, `cancelled_by` = admin i powód „Auto w serwisie od–do”, który pracownik widzi na liście wyjazdów. Auta w trasie nie da się wysłać na serwis: zapis jest odrzucany, dopóki wyjazd się nie skończy albo admin go nie anuluje. Przed zapisem admin widzi listę rezerwacji do anulowania.
 - **Testy na prawdziwym Postgresie.** PGlite uruchamia te same migracje co produkcja, bez Dockera, także w GitHub Actions przy każdym pushu.
 
 ## Zmiany względem analizy

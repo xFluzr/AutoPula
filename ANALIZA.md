@@ -63,7 +63,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
 | 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
 | 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg miesiąca zakończenia |
-| 6 | Auto w serwisie | Wpis `maintenance`; kolidujące wyjazdy anulować z powodem |
+| 6 | Auto w serwisie | Wpis `maintenance`; zaplanowane wyjazdy w tym czasie anulowane automatycznie (trigger) z powodem i terminem serwisu; auto w trasie blokuje zapis serwisu |
 | 7 | Admin anuluje cudzą | Status `cancelled`, kto/kiedy/dlaczego |
 | 8 | Licznik cofnięty | Odrzucone w bazie; formularz podpowiada ostatni stan |
 | 9 | No-show | Bez odbioru 30 min po starcie rezerwacja wygasa (`expired`), auto wraca do puli; odbiór i przedłużenie po czasie odrzucone w bazie |
@@ -96,6 +96,7 @@ Kluczowe ograniczenia:
 - RLS: zajętość aut widzą wszyscy, liczniki i przebiegi tylko własne, admin wszystko.
 - CHECK: role, statusy (`booked`, `in_progress`, `completed`, `cancelled`, `expired`), `planned_end > planned_start`.
 - No-show: `expire_no_shows()` oznacza nieodebrane rezerwacje jako `expired` przed każdym INSERT (trigger) i przy odczycie w aplikacji; `pickup_vehicle`/`extend_reservation` odrzucają rezerwację po 30 min.
+- Serwis: `maintenance_cancels_trips()` (trigger BEFORE INSERT/UPDATE) anuluje kolidujące wyjazdy `booked`, a przy wyjeździe `in_progress` odrzuca serwis.
 
 ## 6. Zakres MVP
 

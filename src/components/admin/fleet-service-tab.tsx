@@ -16,10 +16,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Wrench } from "lucide-react";
-import { formatKm } from "@/lib/format";
+import { formatDateTime, formatKm } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchVehicles, setVehicleMaintenance } from "@/lib/api";
-import type { Vehicle } from "@/types";
+import {
+  fetchMaintenanceConflicts,
+  fetchVehicles,
+  setVehicleMaintenance,
+} from "@/lib/api";
+import type { ReservationWithMeta, Vehicle } from "@/types";
 
 type Props = {
   adminId: string;
@@ -34,6 +38,7 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [busy, setBusy] = useState(false);
+  const [conflicts, setConflicts] = useState<ReservationWithMeta[]>([]);
 
   const loadVehicles = useCallback(async () => {
     try {
@@ -49,6 +54,28 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
   useEffect(() => {
     void loadVehicles();
   }, [loadVehicles]);
+
+  const validRange = Boolean(start && end && new Date(end) > new Date(start));
+
+  // Podgląd: które wyjazdy baza anuluje (booked) albo które blokują serwis (in_progress).
+  useEffect(() => {
+    if (!selected || !validRange) return;
+    let stale = false;
+    fetchMaintenanceConflicts(
+      selected.id,
+      new Date(start).toISOString(),
+      new Date(end).toISOString(),
+    )
+      .then((rows) => !stale && setConflicts(rows))
+      .catch(() => !stale && setConflicts([]));
+    return () => {
+      stale = true;
+    };
+  }, [selected, start, end, validRange]);
+
+  const visibleConflicts = selected && validRange ? conflicts : [];
+  const toCancel = visibleConflicts.filter((r) => r.status === "booked");
+  const driving = visibleConflicts.find((r) => r.status === "in_progress");
 
   function openService(v: Vehicle) {
     const now = new Date();
@@ -76,7 +103,11 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
       toast.error(result.error);
       return;
     }
-    toast.success(`${selected.name} oznaczone jako w serwisie`);
+    toast.success(
+      toCancel.length > 0
+        ? `${selected.name} w serwisie · anulowano rezerwacje: ${toCancel.length}`
+        : `${selected.name} oznaczone jako w serwisie`,
+    );
     setSelected(null);
     void loadVehicles();
     onChanged();
@@ -85,8 +116,8 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-500">
-        Oznacz auto jako „W serwisie” na wybrany przedział. Kolidujące wyjazdy
-        blokuje reguła w bazie.
+        Oznacz auto jako „W serwisie” na wybrany przedział. Zaplanowane wyjazdy
+        w tym czasie zostaną anulowane z powodem widocznym dla pracownika.
       </p>
       {/* Telefon: karty */}
       <ul className="space-y-2 md:hidden">
@@ -190,8 +221,37 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
               />
             </div>
           </div>
-          <Button size="touch" className="w-full" disabled={busy} onClick={submit}>
-            Zapisz serwis
+          {driving ? (
+            <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+              Auto jest w trasie ({driving.user?.full_name ?? "pracownik"},{" "}
+              {`${formatDateTime(driving.planned_start)} – ${formatDateTime(driving.planned_end)}`}). Serwis
+              zaplanuj po zwrocie albo najpierw anuluj ten wyjazd.
+            </p>
+          ) : null}
+          {toCancel.length > 0 ? (
+            <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              <p className="font-medium">
+                Zostaną anulowane rezerwacje ({toCancel.length}):
+              </p>
+              <ul className="space-y-1">
+                {toCancel.map((r) => (
+                  <li key={r.id}>
+                    {r.user?.full_name ?? "—"} ·{" "}
+                    {`${formatDateTime(r.planned_start)} – ${formatDateTime(r.planned_end)}`} · {r.purpose}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <Button
+            size="touch"
+            className="w-full"
+            disabled={busy || Boolean(driving)}
+            onClick={submit}
+          >
+            {toCancel.length > 0
+              ? `Zapisz serwis i anuluj ${toCancel.length}`
+              : "Zapisz serwis"}
           </Button>
         </div>
       </ResponsiveSheet>

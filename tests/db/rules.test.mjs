@@ -457,3 +457,78 @@ describe("9. Odbiór najwcześniej 15 min przed startem", () => {
     );
   });
 });
+
+describe("10. Serwis anuluje kolidujące rezerwacje", () => {
+  const row = async (id) =>
+    (await db.query("SELECT status, cancelled_by, cancel_reason FROM reservations WHERE id = $1", [id]))
+      .rows[0];
+
+  test("zaplanowane wyjazdy w przedziale serwisu są anulowane z powodem i autorem", async () => {
+    const anna = await reserve(ANNA, CAR, 2, 4);
+    const piotr = await reserve(PIOTR, CAR, 20, 30);
+    await reserve(ADMIN, CAR, 3, 24, { type: "maintenance" });
+
+    for (const id of [anna, piotr]) {
+      const r = await row(id);
+      assert.equal(r.status, "cancelled");
+      assert.equal(r.cancelled_by, ADMIN);
+      assert.match(r.cancel_reason, /^Auto w serwisie /);
+    }
+  });
+
+  test("rezerwacje poza przedziałem, na styku i na innym aucie zostają", async () => {
+    // Stałe godziny: hoursFromNow() przy każdym wywołaniu bierze inne "teraz", a tu liczy się styk co do ms.
+    const at = (h) => new Date(Date.UTC(2030, 0, 7, h)).toISOString();
+    const insert = (user, car, s, e, type = "trip") =>
+      as(
+        db,
+        user,
+        `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end, type)
+         VALUES ($1, $2, 'x', $3, $4, $5) RETURNING id`,
+        [car, user, at(s), at(e), type],
+      ).then((r) => r.rows[0].id);
+    const before = await insert(ANNA, CAR, 8, 10);
+    const after = await insert(PIOTR, CAR, 14, 16);
+    const otherCar = await insert(ANNA, CAR2, 11, 13);
+    await insert(ADMIN, CAR, 10, 14, "maintenance");
+
+    assert.equal((await row(before)).status, "booked");
+    assert.equal((await row(after)).status, "booked");
+    assert.equal((await row(otherCar)).status, "booked");
+  });
+
+  test("wyjazd w trasie blokuje serwis i nie jest anulowany", async () => {
+    const driving = await reserve(ANNA, CAR, 1, 5);
+    await db.query(
+      "UPDATE reservations SET status = 'in_progress', actual_start = now() WHERE id = $1",
+      [driving],
+    );
+    const booked = await reserve(PIOTR, CAR, 6, 8);
+
+    assert.equal(await errorCode(reserve(ADMIN, CAR, 2, 10, { type: "maintenance" })), "23514");
+    assert.equal((await row(driving)).status, "in_progress");
+    // Cała operacja wycofana — późniejsza rezerwacja też nietknięta.
+    assert.equal((await row(booked)).status, "booked");
+  });
+
+  test("wydłużenie serwisu anuluje wyjazdy w nowym zakresie", async () => {
+    const service = await reserve(ADMIN, CAR, 1, 3, { type: "maintenance" });
+    const trip = await reserve(ANNA, CAR, 4, 6);
+    await as(db, ADMIN, "UPDATE reservations SET planned_end = planned_end + interval '4 hours' WHERE id = $1", [
+      service,
+    ]);
+    assert.equal((await row(trip)).status, "cancelled");
+  });
+
+  test("serwis nie anuluje innego serwisu — kolizja dalej odrzucona", async () => {
+    await reserve(ADMIN, CAR, 1, 5, { type: "maintenance" });
+    assert.equal(await errorCode(reserve(ADMIN, CAR, 3, 8, { type: "maintenance" })), "23P01");
+  });
+
+  test("pracownik nie wywoła funkcji triggera bezpośrednio", async () => {
+    assert.equal(
+      await errorCode(as(db, ANNA, "SELECT maintenance_cancels_trips()")),
+      "42501",
+    );
+  });
+});
