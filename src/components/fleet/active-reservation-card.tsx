@@ -67,7 +67,7 @@ export function ActiveReservationCard({
         : { title: "Rezerwacja wygasła", sub: "Auto nie zostało odebrane w ciągu 30 min", dot: "bg-rose-500" };
 
   return (
-    <article className="overflow-hidden rounded-3xl bg-zinc-50 ring-1 ring-zinc-200">
+    <article className="overflow-hidden rounded-3xl bg-zinc-50 ring-1 ring-zinc-200 md:bg-white md:shadow-sm">
       <div className="space-y-4 p-4">
         <div>
           <p className="flex items-center gap-2 text-2xl font-bold tracking-tight text-zinc-900">

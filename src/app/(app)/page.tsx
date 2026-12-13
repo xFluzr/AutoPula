@@ -143,65 +143,77 @@ export default function DashboardPage() {
 
   if (!isAdmin) {
     return (
-      <div className="space-y-6 pt-2">
-        {loadError ? (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800"
-          >
-            <span>{loadError}</span>
-            <Button variant="outline" onClick={() => void reload()}>
-              Spróbuj ponownie
-            </Button>
-          </div>
-        ) : null}
-
-        {active && activeVehicle ? (
-          <ActiveReservationCard
-            reservation={active}
-            vehicle={activeVehicle}
-            extending={extending}
-            onPickup={() => setPickupOpen(true)}
-            onShowPass={() => setPassOpen(true)}
-            onReturn={() => setReturnOpen(true)}
-            onExtend={handleExtend}
-          />
-        ) : null}
-
-        <section className="space-y-3">
-          <h1
-            className={
-              active
-                ? "text-lg font-semibold text-zinc-900"
-                : "text-[1.75rem] font-bold leading-tight tracking-tight text-zinc-900"
-            }
-          >
-            {active ? "Kolejny wyjazd?" : "Dokąd jedziesz?"}
-          </h1>
-          <button
-            type="button"
-            onClick={() => openReserve(null)}
-            className="flex h-14 w-full items-center gap-3 rounded-2xl bg-zinc-100 px-4 text-left text-base font-medium text-zinc-500 transition-colors hover:bg-zinc-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20"
-          >
-            <Search className="size-5 text-zinc-900" />
-            Cel wyjazdu
-          </button>
-          {!loading ? (
-            <p className="flex items-center gap-2 text-sm text-zinc-500">
-              <span
-                className={
-                  freeCount > 0 ? "size-2 rounded-full bg-emerald-500" : "size-2 rounded-full bg-amber-500"
-                }
-              />
-              {freeCount > 0
-                ? `Teraz wolne: ${freeCount} z ${vehicles.length} aut`
-                : "Teraz wszystkie auta zajęte — wybierz inną godzinę"}
-            </p>
+      <div className="space-y-6 pt-2 md:pt-0 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start lg:gap-8 lg:space-y-0">
+        <div className="space-y-6">
+          {loadError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            >
+              <span>{loadError}</span>
+              <Button variant="outline" onClick={() => void reload()}>
+                Spróbuj ponownie
+              </Button>
+            </div>
           ) : null}
-        </section>
 
-        {!active ? (
-          <ul className="-mx-4 divide-y divide-zinc-100" aria-label="Ostatnie cele">
+          {active && activeVehicle ? (
+            <ActiveReservationCard
+              reservation={active}
+              vehicle={activeVehicle}
+              extending={extending}
+              onPickup={() => setPickupOpen(true)}
+              onShowPass={() => setPassOpen(true)}
+              onReturn={() => setReturnOpen(true)}
+              onExtend={handleExtend}
+            />
+          ) : null}
+
+          <section className="space-y-3">
+            <h1
+              className={
+                active
+                  ? "text-lg font-semibold text-zinc-900 md:text-xl"
+                  : "text-[1.75rem] font-bold leading-tight tracking-tight text-zinc-900 md:text-4xl"
+              }
+            >
+              {active ? "Kolejny wyjazd?" : "Dokąd jedziesz?"}
+            </h1>
+            <button
+              type="button"
+              onClick={() => openReserve(null)}
+              className="flex h-14 w-full items-center gap-3 rounded-2xl bg-zinc-100 px-4 text-left text-base font-medium text-zinc-500 transition hover:bg-zinc-200/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 md:h-16 md:bg-white md:shadow-sm md:ring-1 md:ring-zinc-200 md:hover:bg-white md:hover:ring-zinc-300"
+            >
+              <Search className="size-5 text-zinc-900" />
+              Cel wyjazdu
+            </button>
+            {!loading ? (
+              <p className="flex items-center gap-2 text-sm text-zinc-500">
+                <span
+                  className={
+                    freeCount > 0 ? "size-2 rounded-full bg-emerald-500" : "size-2 rounded-full bg-amber-500"
+                  }
+                />
+                {freeCount > 0
+                  ? `Teraz wolne: ${freeCount} z ${vehicles.length} aut`
+                  : "Teraz wszystkie auta zajęte — wybierz inną godzinę"}
+              </p>
+            ) : null}
+          </section>
+        </div>
+
+        {/* Telefon: ostatnie cele tylko bez aktywnej rezerwacji (jeden cel ekranu). Od lg: zawsze, w bocznej karcie. */}
+        <section
+          aria-labelledby="recent-title"
+          className={
+            (active ? "hidden lg:block " : "") +
+            "md:overflow-hidden md:rounded-2xl md:bg-white md:shadow-sm md:ring-1 md:ring-zinc-200"
+          }
+        >
+          <h2 id="recent-title" className="sr-only md:not-sr-only md:block md:px-4 md:pb-1 md:pt-4 md:text-sm md:font-semibold md:text-zinc-500">
+            Ostatnie cele
+          </h2>
+          <ul className="-mx-4 divide-y divide-zinc-100 md:mx-0">
             {recent.map((p) => (
               <li key={p}>
                 <button
@@ -218,7 +230,7 @@ export default function DashboardPage() {
               </li>
             ))}
           </ul>
-        ) : null}
+        </section>
 
         {sheets}
       </div>

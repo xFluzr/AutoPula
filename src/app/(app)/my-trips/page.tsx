@@ -79,8 +79,8 @@ export default function MyTripsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <h1 className="pt-2 text-[1.75rem] font-bold tracking-tight text-zinc-900">Przejazdy</h1>
+    <div className="space-y-6 md:mx-auto md:max-w-3xl">
+      <h1 className="pt-2 text-[1.75rem] font-bold tracking-tight text-zinc-900 md:pt-0 md:text-4xl">Przejazdy</h1>
 
       {loadError ? (
         <div
@@ -95,7 +95,7 @@ export default function MyTripsPage() {
       ) : null}
 
       {loading || upcoming.length > 0 ? (
-        <section aria-labelledby="upcoming-title" className="space-y-1">
+        <section aria-labelledby="upcoming-title" className="space-y-2">
           <h2 id="upcoming-title" className="text-sm font-semibold text-zinc-500">
             Nadchodzące
           </h2>
@@ -112,7 +112,7 @@ export default function MyTripsPage() {
       ) : null}
 
       {!loading ? (
-        <section aria-labelledby="past-title" className="space-y-1">
+        <section aria-labelledby="past-title" className="space-y-2">
           <h2 id="past-title" className="text-sm font-semibold text-zinc-500">
             Historia
           </h2>

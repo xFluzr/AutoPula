@@ -22,9 +22,7 @@ export function BottomNav({ minimal = false }: { minimal?: boolean }) {
       aria-label="Nawigacja"
       className={cn(
         "fixed bottom-0 z-40 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md",
-        minimal
-          ? "left-1/2 w-full max-w-md -translate-x-1/2 md:border-x"
-          : "inset-x-0 md:hidden",
+        "inset-x-0 md:hidden",
       )}
     >
       <ul className="mx-auto flex h-16 max-w-lg items-stretch">

@@ -33,17 +33,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!user) return null;
 
-  // Pracownik: jeden ekran jak w aplikacji mobilnej, także na desktopie (kolumna szerokości telefonu).
+  // Pracownik. Telefon (<768 px): ekran jak w aplikacji mobilnej, dolna nawigacja.
+  // Od md: zwykła strona — nawigacja w górnym pasku, szersza treść (od lg dwie kolumny).
   if (!isAdmin) {
     return (
-      <div className="min-h-dvh bg-zinc-100">
-        <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-white md:border-x md:border-zinc-200">
-          <MobileHeader minimal />
-          <main className="flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-1">
-            {children}
-          </main>
-          <BottomNav minimal />
-        </div>
+      <div className="flex min-h-dvh flex-col bg-white md:bg-zinc-50">
+        <MobileHeader minimal />
+        <main className="mx-auto w-full max-w-md flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-1 md:max-w-3xl md:px-8 md:pb-12 md:pt-8 lg:max-w-5xl">
+          {children}
+        </main>
+        <BottomNav minimal />
       </div>
     );
   }
