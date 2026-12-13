@@ -1,7 +1,13 @@
 // Typy schematu Supabase odpowiadające supabase/migrations/*.sql.
 // Po zmianie schematu zaktualizuj ręcznie lub wygeneruj: `supabase gen types typescript`.
 
-import type { ReservationStatus, ReservationType, Role } from "@/types";
+import type {
+  ReservationEventAction,
+  ReservationEventActorRole,
+  ReservationStatus,
+  ReservationType,
+  Role,
+} from "@/types";
 
 type ProfileRow = {
   id: string;
@@ -42,6 +48,16 @@ type TripLogRow = {
   odometer_start_km: number;
   odometer_end_km: number | null;
   distance_km: number | null;
+};
+
+type ReservationEventRow = {
+  id: number;
+  reservation_id: string;
+  at: string;
+  actor_id: string | null;
+  actor_role: ReservationEventActorRole;
+  action: ReservationEventAction;
+  details: Record<string, unknown>;
 };
 
 export type Database = {
@@ -115,6 +131,27 @@ export type Database = {
             columns: ["reservation_id"];
             isOneToOne: true;
             referencedRelation: "reservations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      reservation_events: {
+        Row: ReservationEventRow;
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: "reservation_events_reservation_id_fkey";
+            columns: ["reservation_id"];
+            isOneToOne: false;
+            referencedRelation: "reservations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "reservation_events_actor_id_fkey";
+            columns: ["actor_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { ReservationHistory } from "@/components/fleet/reservation-history";
 import { TripList } from "@/components/fleet/trip-list";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/auth-context";
 import { cancelReservation, expireNoShows, fetchMyReservations } from "@/lib/api";
+import { formatDateTime, formatKm } from "@/lib/format";
+import { RESERVATION_STATUS } from "@/lib/status";
 import type { ReservationWithMeta } from "@/types";
 
 export default function MyTripsPage() {
@@ -16,6 +19,7 @@ export default function MyTripsPage() {
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<ReservationWithMeta[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<ReservationWithMeta | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -99,15 +103,7 @@ export default function MyTripsPage() {
           <h2 id="upcoming-title" className="text-sm font-semibold text-zinc-500">
             Nadchodzące
           </h2>
-          <TripList
-            list={upcoming}
-            loading={loading}
-            empty=""
-            onCancel={(id) => {
-              setCancelId(id);
-              setReason("");
-            }}
-          />
+          <TripList list={upcoming} loading={loading} empty="" onSelect={setSelected} />
         </section>
       ) : null}
 
@@ -116,9 +112,59 @@ export default function MyTripsPage() {
           <h2 id="past-title" className="text-sm font-semibold text-zinc-500">
             Historia
           </h2>
-          <TripList list={past} empty="Nie masz jeszcze przejazdów." />
+          <TripList list={past} empty="Nie masz jeszcze przejazdów." onSelect={setSelected} />
         </section>
       ) : null}
+
+      <ResponsiveSheet
+        open={Boolean(selected)}
+        onOpenChange={(o) => !o && setSelected(null)}
+        title={selected?.purpose ?? ""}
+        description={
+          selected ? `${selected.vehicle?.name ?? ""} · ${selected.vehicle?.plate_number ?? ""}` : ""
+        }
+      >
+        {selected && user ? (
+          <div className="space-y-5">
+            <dl className="grid grid-cols-2 gap-3 rounded-2xl bg-zinc-50 p-3 text-sm">
+              <div>
+                <dt className="text-xs text-zinc-500">Status</dt>
+                <dd className="font-medium text-zinc-900">{RESERVATION_STATUS[selected.status].label}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-zinc-500">Dystans</dt>
+                <dd className="font-medium text-zinc-900">
+                  {selected.trip_log?.distance_km != null ? formatKm(selected.trip_log.distance_km) : "—"}
+                </dd>
+              </div>
+              <div className="col-span-2">
+                <dt className="text-xs text-zinc-500">Termin</dt>
+                <dd className="font-medium text-zinc-900">
+                  {formatDateTime(selected.planned_start)} – {formatDateTime(selected.effective_end)}
+                </dd>
+              </div>
+            </dl>
+            <section className="space-y-3">
+              <h3 className="text-sm font-semibold text-zinc-900">Historia zmian</h3>
+              <ReservationHistory reservationId={selected.id} viewerId={user.id} />
+            </section>
+            {selected.status === "booked" ? (
+              <Button
+                variant="outline"
+                size="touch"
+                className="w-full text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                onClick={() => {
+                  setCancelId(selected.id);
+                  setReason("");
+                  setSelected(null);
+                }}
+              >
+                Anuluj rezerwację
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </ResponsiveSheet>
 
       <ResponsiveSheet
         open={Boolean(cancelId)}

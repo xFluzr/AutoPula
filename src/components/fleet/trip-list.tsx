@@ -12,7 +12,8 @@ type Props = {
   list: ReservationWithMeta[];
   loading?: boolean;
   empty: string;
-  onCancel?: (id: string) => void;
+  /** Dotknięcie wiersza: szczegóły i historia zmian. */
+  onSelect?: (r: ReservationWithMeta) => void;
 };
 
 function when(r: ReservationWithMeta) {
@@ -22,7 +23,7 @@ function when(r: ReservationWithMeta) {
 }
 
 /** Lista przejazdów jak historia kursów: cel, termin i auto; z prawej km albo status. */
-export function TripList({ list, loading, empty, onCancel }: Props) {
+export function TripList({ list, loading, empty, onSelect }: Props) {
   if (loading) {
     return (
       <div className="space-y-2 py-2">
@@ -43,7 +44,13 @@ export function TripList({ list, loading, empty, onCancel }: Props) {
         const km = r.trip_log?.distance_km;
         const done = r.status === "completed";
         return (
-          <li key={r.id} className="flex items-center gap-3 px-4 py-3.5">
+          <li key={r.id}>
+            <button
+              type="button"
+              onClick={() => onSelect?.(r)}
+              disabled={!onSelect}
+              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors enabled:hover:bg-zinc-50 focus-visible:bg-zinc-50 focus-visible:outline-none"
+            >
             <span className="relative size-12 shrink-0 overflow-hidden rounded-full bg-zinc-100">
               {r.vehicle ? (
                 <Image src={vehicleImageSrc(r.vehicle)} alt="" fill sizes="48px" className="object-cover" />
@@ -73,16 +80,8 @@ export function TripList({ list, loading, empty, onCancel }: Props) {
                   {status.label}
                 </span>
               )}
-              {r.status === "booked" && onCancel ? (
-                <button
-                  type="button"
-                  onClick={() => onCancel(r.id)}
-                  className="mt-1 block w-full text-right text-xs font-medium text-rose-700 hover:underline"
-                >
-                  Anuluj
-                </button>
-              ) : null}
             </div>
+            </button>
           </li>
         );
       })}

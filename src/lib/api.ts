@@ -5,6 +5,7 @@ import type {
   MonthlyUserSummary,
   MonthlyVehicleSummary,
   Profile,
+  ReservationEvent,
   ReservationWithMeta,
   Vehicle,
   VehicleWithStatus,
@@ -414,6 +415,22 @@ export async function setVehicleMaintenance(input: {
     planned_end: input.end,
     type: "maintenance",
   });
+}
+
+/** Historia zmian rezerwacji (od najstarszej). RLS: właściciel rezerwacji i admin. */
+export async function fetchReservationHistory(
+  reservationId: string,
+): Promise<ReservationEvent[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("reservation_events")
+    .select("*, actor:profiles(full_name)")
+    .eq("reservation_id", reservationId)
+    .order("at")
+    .order("id");
+  return unwrap(data, error).map(({ actor, ...e }) => ({
+    ...e,
+    actor_name: actor?.full_name ?? null,
+  }));
 }
 
 /** @param month w formacie `yyyy-MM` */

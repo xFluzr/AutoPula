@@ -611,3 +611,99 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
     );
   });
 });
+
+describe("11. Historia zmian rezerwacji", () => {
+  const events = async (id) =>
+    (
+      await db.query(
+        "SELECT action, actor_id, actor_role, details FROM reservation_events WHERE reservation_id = $1 ORDER BY id",
+        [id],
+      )
+    ).rows;
+  const odometer = async () =>
+    (await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [CAR])).rows[0]
+      .current_odometer_km;
+
+  test("pełny cykl: utworzenie, przedłużenie, odbiór, zwrot — z autorem", async () => {
+    const id = await reserve(ANNA, CAR, 0, 2);
+    const km = await odometer();
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, km]);
+    await as(db, ANNA, "SELECT extend_reservation($1, 30)", [id]);
+    await as(db, ANNA, "SELECT return_vehicle($1, $2)", [id, km + 42]);
+
+    const log = await events(id);
+    assert.deepEqual(
+      log.map((e) => e.action),
+      ["created", "picked_up", "extended", "returned"],
+    );
+    for (const e of log) {
+      assert.equal(e.actor_id, ANNA);
+      assert.equal(e.actor_role, "employee");
+    }
+    assert.equal(log[1].details.odometer_start_km, km);
+    assert.equal(log[3].details.odometer_end_km, km + 42);
+  });
+
+  test("anulowanie przez admina zapisuje admina i powód", async () => {
+    const id = await reserve(ANNA, CAR, 2, 4);
+    await as(db, ADMIN, "SELECT cancel_reservation($1, 'auto potrzebne zarządowi')", [id]);
+    const last = (await events(id)).at(-1);
+    assert.equal(last.action, "cancelled");
+    assert.equal(last.actor_id, ADMIN);
+    assert.equal(last.actor_role, "admin");
+    assert.equal(last.details.reason, "auto potrzebne zarządowi");
+  });
+
+  test("anulowanie przez serwis trafia do historii jako zmiana admina", async () => {
+    const id = await reserve(ANNA, CAR, 2, 4);
+    await reserve(ADMIN, CAR, 1, 5, { type: "maintenance" });
+    const last = (await events(id)).at(-1);
+    assert.equal(last.action, "cancelled");
+    assert.equal(last.actor_id, ADMIN);
+    assert.match(last.details.reason, /^Auto w serwisie /);
+  });
+
+  test("wygaśnięcie no-show to zmiana systemowa, a rezerwacja w tym samym INSERT ma autora", async () => {
+    const stale = await reserve(ANNA, CAR, -1, 3);
+    // Ten INSERT uruchamia expire_no_shows() w triggerze przed wstawieniem.
+    const fresh = await reserve(PIOTR, CAR2, 1, 2);
+
+    const expired = (await events(stale)).at(-1);
+    assert.equal(expired.action, "expired");
+    assert.equal(expired.actor_id, null);
+    assert.equal(expired.actor_role, "system");
+
+    const created = (await events(fresh))[0];
+    assert.equal(created.actor_id, PIOTR);
+    assert.equal(created.actor_role, "employee");
+  });
+
+  test("historię widzi właściciel i admin, inny pracownik nie", async () => {
+    const id = await reserve(ANNA, CAR, 1, 2);
+    const count = async (user) =>
+      (await as(db, user, "SELECT count(*)::int AS n FROM reservation_events WHERE reservation_id = $1", [id]))
+        .rows[0].n;
+    assert.equal(await count(ANNA), 1);
+    assert.equal(await count(ADMIN), 1);
+    assert.equal(await count(PIOTR), 0);
+  });
+
+  test("klient nie dopisze ani nie zmieni historii", async () => {
+    const id = await reserve(ANNA, CAR, 1, 2);
+    assert.equal(
+      await errorCode(
+        as(
+          db,
+          ANNA,
+          "INSERT INTO reservation_events (reservation_id, actor_role, action) VALUES ($1, 'employee', 'created')",
+          [id],
+        ),
+      ),
+      "42501",
+    );
+    assert.equal(
+      await errorCode(as(db, ADMIN, "DELETE FROM reservation_events WHERE reservation_id = $1", [id])),
+      "42501",
+    );
+  });
+});
