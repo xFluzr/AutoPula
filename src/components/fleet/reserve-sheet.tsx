@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
-import { CalendarDays, Check, MapPin } from "lucide-react";
+import { CalendarDays, ChevronRight, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { FreeHours } from "@/components/fleet/free-hours";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNotifications } from "@/contexts/notifications-context";
 import {
+  cancelReservation,
   createReservation,
   fetchBusySlots,
   joinWaitlist,
@@ -49,6 +50,11 @@ const BASE_DURATIONS: DurationOption[] = [
 const DAY_END = WORK_END_HOUR * 60;
 
 const minutesOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes();
+
+/** Ile ms zostało do podanej chwili (wywoływane po zapisie, poza renderem). */
+function msUntil(d: Date): number {
+  return d.getTime() - Date.now();
+}
 
 /** Stan formularza: nowa rezerwacja albo — przy zmianie terminu — obecny termin rezerwacji. */
 function initialState(editing: ReservationWithMeta | null | undefined, days: Date[], now: Date) {
@@ -180,7 +186,10 @@ function ReserveForm({
   const [endDay, setEndDay] = useState<Date>(init.endDay);
   const [endMin, setEndMin] = useState<number>(init.endMin);
   const [purpose, setPurpose] = useState(editing?.purpose ?? initialPurpose);
-  const [vehicleId, setVehicleId] = useState<string | null>(editing?.vehicle_id ?? preferredVehicleId);
+  const purposeRef = useRef<HTMLInputElement>(null);
+  /** Auto, które właśnie rezerwujemy (dotknięcie wiersza). */
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [vehicleId] = useState<string | null>(editing?.vehicle_id ?? preferredVehicleId);
   const [busy, setBusy] = useState<BusySlot[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -272,11 +281,14 @@ function ReserveForm({
   const multiEndDays = days.filter((d) => d > day).slice(0, 5);
   const validWindow = range.end > range.start && range.end > now;
 
-  async function submit() {
+  /** Dotknięcie wolnego auta = rezerwacja (albo przeniesienie przy zmianie terminu). */
+  async function submit(carId: string) {
     if (!purpose.trim()) {
-      setError("Podaj cel wyjazdu — trafia do raportu dla księgowości.");
+      setError("Najpierw wpisz, dokąd jedziesz (u góry).");
+      purposeRef.current?.focus();
       return;
     }
+    const chosen = availability.get(carId) === null ? carId : null;
     if (!chosen) {
       setError("W tym terminie nie ma wolnego auta. Zmień godziny albo zapisz się na listę oczekujących.");
       return;
@@ -286,6 +298,7 @@ function ReserveForm({
       return;
     }
     setSubmitting(true);
+    setPendingId(chosen);
     setError(null);
     if (editing) {
       const moved = await rescheduleReservation({
@@ -295,6 +308,7 @@ function ReserveForm({
         planned_end: range.end.toISOString(),
       });
       setSubmitting(false);
+      setPendingId(null);
       if (!moved.ok) {
         setError(moved.error);
         return;
@@ -314,22 +328,34 @@ function ReserveForm({
       planned_end: range.end.toISOString(),
     });
     setSubmitting(false);
+    setPendingId(null);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     const car = vehicles.find((v) => v.id === chosen)?.name ?? "Auto";
-    const soon = range.start.getTime() - Date.now() <= PASS_EARLY_MIN * 60_000;
+    const soon = msUntil(range.start) <= PASS_EARLY_MIN * 60_000;
+    // Rezerwacja jednym dotknięciem — pomyłkę cofa się z potwierdzenia.
     toast.success(`${car} zarezerwowane`, {
       description: soon
         ? "Pokaż przepustkę na portierni i odbierz kluczyk."
         : `${dayLabel(day, now)}, ${formatTime(range.start.toISOString())}–${formatTime(range.end.toISOString())}`,
+      duration: 10_000,
+      action: {
+        label: "Cofnij",
+        onClick: () => {
+          void cancelReservation(result.id, "Cofnięte zaraz po rezerwacji").then((undo) => {
+            if (undo.ok) toast("Rezerwacja cofnięta");
+            else toast.error(undo.error);
+            onCreated();
+          });
+        },
+      },
     });
     onOpenChange(false);
     onCreated();
   }
 
-  const chosenName = vehicles.find((v) => v.id === chosen)?.name ?? null;
   // Wszystkie auta zajęte w wybranym terminie → zamiast rezerwacji lista oczekujących.
   const noCarFree = busy !== null && chosen === null && validWindow;
   const unchanged =
@@ -381,6 +407,7 @@ function ReserveForm({
           <div className="relative">
             <MapPin className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-zinc-500" />
             <Input
+              ref={purposeRef}
               value={purpose}
               onChange={(e) => {
                 setPurpose(e.target.value);
@@ -523,28 +550,28 @@ function ReserveForm({
         </p>
       </Section>
 
-      <Section title="Wybierz auto">
+      <Section title={editing ? "Dotknij auto, żeby przenieść rezerwację" : "Dotknij wolne auto, żeby zarezerwować"}>
         <ul className="space-y-2">
           {vehicles.map((v) => {
             const conflict = availability.get(v.id);
             const free = busy !== null && conflict === null;
-            const selected = chosen === v.id;
+            const current = unchanged && editing?.vehicle_id === v.id;
+            const pending = pendingId === v.id;
             return (
               <li key={v.id}>
                 <button
                   type="button"
-                  disabled={!free}
-                  onClick={() => setVehicleId(v.id)}
-                  aria-pressed={selected}
+                  disabled={!free || submitting || current}
+                  onClick={() => void submit(v.id)}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-2xl border-2 p-2.5 text-left transition-colors",
-                    selected
-                      ? "border-zinc-900 bg-zinc-50"
-                      : "border-transparent bg-white hover:bg-zinc-50",
+                    free && !current
+                      ? "border-emerald-600 bg-white hover:bg-emerald-50 active:bg-emerald-100"
+                      : "border-transparent bg-zinc-50",
                     !free && "cursor-not-allowed opacity-55",
                   )}
                 >
-                  <span className="relative h-14 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
+                  <span className="relative h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
                     <Image
                       src={vehicleImageSrc(v)}
                       alt=""
@@ -554,24 +581,23 @@ function ReserveForm({
                     />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-semibold text-zinc-900">
+                    <span className="block text-base font-semibold leading-tight text-zinc-900 sm:text-lg">
                       {v.name}
                     </span>
                     <span className="block font-mono text-xs text-zinc-500">
                       {v.plate_number}
                     </span>
                   </span>
-                  <span className="shrink-0 text-right text-xs font-medium">
+                  <span className="shrink-0 text-right text-sm font-semibold">
                     {busy === null ? (
                       <span className="text-zinc-400">Sprawdzam…</span>
+                    ) : current ? (
+                      <span className="text-zinc-500">Twoje auto</span>
                     ) : free ? (
-                      selected ? (
-                        <span className="flex size-6 items-center justify-center rounded-full bg-zinc-900 text-white">
-                          <Check className="size-3.5" />
-                        </span>
-                      ) : (
-                        <span className="text-emerald-700">Wolne</span>
-                      )
+                      <span className="flex items-center gap-0.5 rounded-xl bg-emerald-600 py-2.5 pl-3 pr-2 text-white">
+                        {pending ? "Zapisuję…" : editing ? "Przenieś" : "Zarezerwuj"}
+                        <ChevronRight className="size-4" />
+                      </span>
                     ) : conflict?.type === "maintenance" ? (
                       <span className="text-rose-700">Serwis</span>
                     ) : (
@@ -599,28 +625,14 @@ function ReserveForm({
         </p>
       ) : null}
 
-      <div className="sticky bottom-0 -mx-4 border-t border-zinc-100 bg-white/95 px-4 pb-1 pt-3 backdrop-blur md:static md:mx-0 md:border-0 md:p-0">
-        {editing ? (
-          <>
-            {noCarFree ? (
-              <p className="mb-2 text-center text-sm text-zinc-600">
-                W tym terminie nie ma wolnego auta — wybierz inną godzinę (zielone na pasku).
-              </p>
-            ) : null}
-            <Button
-              size="touch"
-              className="h-14 w-full rounded-2xl text-base"
-              disabled={submitting || busy === null || noCarFree || unchanged}
-              onClick={() => void submit()}
-            >
-              {submitting ? "Zapisuję…" : unchanged ? "Wybierz nowy termin" : "Zmień termin"}
-            </Button>
-          </>
-        ) : noCarFree ? (
-          <>
-            <p className="mb-2 text-center text-sm text-zinc-600">
-              Wszystkie auta są zajęte w tym terminie.
-            </p>
+      {noCarFree ? (
+        <div className="sticky bottom-0 -mx-4 border-t border-zinc-100 bg-white/95 px-4 pb-1 pt-3 backdrop-blur md:static md:mx-0 md:border-0 md:p-0">
+          <p className="mb-2 text-center text-sm text-zinc-600">
+            {editing
+              ? "W tym terminie nie ma wolnego auta — wybierz inną godzinę (zielone na pasku)."
+              : "Wszystkie auta są zajęte w tym terminie."}
+          </p>
+          {!editing ? (
             <Button
               size="touch"
               className="h-14 w-full rounded-2xl text-base"
@@ -629,21 +641,10 @@ function ReserveForm({
             >
               {submitting ? "Zapisuję…" : "Powiadom mnie, gdy auto się zwolni"}
             </Button>
-          </>
-        ) : (
-          <Button
-            size="touch"
-            className="h-14 w-full rounded-2xl text-base"
-            disabled={submitting || busy === null}
-            onClick={() => void submit()}
-          >
-            {submitting
-              ? "Rezerwuję…"
-              : chosenName
-                ? `Zarezerwuj ${chosenName}`
-                : "Zarezerwuj"}
-          </Button>
-        )}
+          ) : null}
+        </div>
+      ) : null}
+      <div>
         <p className="mt-2 text-center text-xs text-zinc-400">
           {WORK_HOURS_LABEL} · bez odbioru wygasa po 30 min
         </p>

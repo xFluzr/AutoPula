@@ -10,6 +10,7 @@ import {
   leaveWaitlist,
   markNotificationsRead,
 } from "@/lib/api";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { AppNotification, WaitlistEntry } from "@/types";
 
 const POLL_MS = 30_000;
@@ -30,7 +31,8 @@ type Ctx = {
 const NotificationsContext = createContext<Ctx | null>(null);
 
 /**
- * Powiadomienia w aplikacji: odczyt co 30 s i po powrocie do karty.
+ * Powiadomienia w aplikacji: na żywo (Supabase Realtime), a w zapasie odczyt co 30 s
+ * i po powrocie do karty.
  * Nowe nieprzeczytane pokazujemy jako toast z przyciskiem „Zarezerwuj” (lista oczekujących).
  */
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
@@ -62,9 +64,11 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
         if (n.read_at || toasted.current.has(n.id)) continue;
         toasted.current.add(n.id);
         const canClaim = n.waitlist_id != null && waitingIds.has(n.waitlist_id);
+        // Zostaje na ekranie do zamknięcia: łatwo przeoczyć 15-sekundowy dymek.
         toast(n.title, {
           description: n.body,
-          duration: 15_000,
+          duration: Infinity,
+          closeButton: true,
           action: canClaim
             ? { label: "Zarezerwuj", onClick: () => void claim(n.waitlist_id!) }
             : undefined,
@@ -75,6 +79,24 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     }
   }, [user, claim]);
 
+  // Na żywo: nowe powiadomienie dla mnie → od razu odczyt (Realtime filtruje też przez RLS).
+  useEffect(() => {
+    if (!user) return;
+    const supabase = getSupabaseBrowserClient();
+    const channel = supabase
+      .channel(`notifications:${user.id}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${user.id}` },
+        () => void refresh(),
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [user, refresh]);
+
+  // Zapas, gdy połączenie na żywo zerwie się (telefon w tle, słaby zasięg).
   useEffect(() => {
     if (!user) return;
     void refresh();
