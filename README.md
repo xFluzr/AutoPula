@@ -149,12 +149,14 @@ Jednorazowo:
 | Portier bez roli w systemie | Przepustka w telefonie pracownika, odbiór najwcześniej 15 min przed startem | Portier sprawdza wzrokowo, bez osobnego konta |
 | Liczniki aut jawne dla wszystkich | Kolumny publiczne + `vehicle_odometers()` | Wymaganie 5: liczniki tylko swoje |
 | Konto spoza domeny tylko nie powstaje | Istniejące konta spoza domeny są blokowane | Zmiana `ALLOWED_EMAIL_DOMAIN` musi działać także wstecz |
+| Spóźnienie: ostrzeżenie dla następnej osoby i admina | Ostrzeżenie tylko dla spóźnionego, zwrot zawsze się zapisuje | Nie zdążyłem; opisane w ograniczeniach |
 
 Doszła też zmiana terminu przez pracownika: przy „anuluj i zarezerwuj od nowa” auto mógł w międzyczasie zająć ktoś inny.
 
 ## Znane ograniczenia
 
 - Powiadomienia tylko w aplikacji (odświeżanie co 30 s), bez e-maila i pusha.
+- Spóźniony zwrot nie ostrzega następnej osoby ani admina: harmonogram pokazuje rezerwację do planowanej godziny końca, więc w czasie spóźnienia auto wygląda na wolne.
 - Lista oczekujących powiadamia wszystkich naraz: auto bierze, kto pierwszy zarezerwuje.
 - Wygasanie no-show bez crona: przy odczycie i przy nowej rezerwacji.
 - Raport liczy dni robocze pn–pt bez świąt; przejazd wlicza się do okresu zwrotu.
