@@ -2,7 +2,7 @@
 -- Nie jest w config.jsonc ani w seed.sql, więc `supabase db push --include-seed` go nie wyśle.
 --
 -- 1. Konta demo @firma.pl dostają hasło "test1234" (logowanie przyciskami na /login).
---    Na produkcji te konta celowo nie mają hasła ani tożsamości (patrz README).
+--    Na produkcji te konta celowo nie mają hasła ani tożsamości Google — nikt się na nie nie loguje.
 -- 2. Schemat dev ze scenariuszami: SELECT dev.scenario('odbior', 'anna.k@firma.pl');
 
 \set ON_ERROR_STOP on

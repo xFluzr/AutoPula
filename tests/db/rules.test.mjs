@@ -660,7 +660,7 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
     ).rows;
     assert.deepEqual(dec, [
       { type: "maintenance", status: "booked", n: 2 },
-      { type: "trip", status: "booked", n: 10 }, // 11 zaplanowanych minus kolizja z prawdziwą rezerwacją
+      { type: "trip", status: "booked", n: 12 }, // 13 zaplanowanych minus kolizja z prawdziwą rezerwacją
       { type: "trip", status: "cancelled", n: 1 },
       { type: "trip", status: "completed", n: 9 },
       { type: "trip", status: "expired", n: 1 },
@@ -684,6 +684,26 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
       (await one("SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_trip_logs_odometer_start'")).tgenabled,
       "O",
     );
+  });
+
+  test("tydzien.sql: plan odbiorów/zwrotów tygodnia 14–18.12 i demo.tick() bez błędów", async () => {
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
+    await db.exec(script);
+    const week = readFileSync(new URL("../../supabase/demo/tydzien.sql", import.meta.url), "utf8");
+    await db.exec(week);
+    await db.exec(week); // idempotentny
+    const plan = await one(
+      `SELECT count(*)::int AS n,
+              count(*) FILTER (WHERE action = 'pickup')::int AS pickups,
+              count(*) FILTER (WHERE action = 'cancel')::int AS cancels
+         FROM demo.plan`,
+    );
+    assert.deepEqual(plan, { n: 23, pickups: 11, cancels: 1 });
+    // Wynik zależy od daty uruchomienia testu; wymagamy tylko, że tick nie rzuca
+    // i każdy zaległy krok jest rozliczony (wykonany albo z zapisanym błędem).
+    await db.query("SELECT demo.tick()");
+    const pending = await one("SELECT count(*)::int AS n FROM demo.plan WHERE at <= now() AND done_at IS NULL");
+    assert.equal(pending.n, 0);
   });
 
   test("konta demo z poprzedniej domeny (cepixel/jobiren) przechodzą na nową z całą historią", async () => {
