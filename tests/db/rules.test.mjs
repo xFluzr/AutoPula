@@ -1,5 +1,6 @@
 // Testy reguł biznesowych wymuszanych w bazie (wymagania 1, 3, 4, 5, 7 + godziny wydawania aut).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, test } from "node:test";
 import {
   ADMIN,
@@ -529,6 +530,84 @@ describe("10. Serwis anuluje kolidujące rezerwacje", () => {
     assert.equal(
       await errorCode(as(db, ANNA, "SELECT maintenance_cancels_trips()")),
       "42501",
+    );
+  });
+});
+
+describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
+  const script = readFileSync(new URL("../../supabase/demo/produkcja.sql", import.meta.url), "utf8");
+  const one = async (sql, params = []) => (await db.query(sql, params)).rows[0];
+  const warsaw = (s) => `${s} Europe/Warsaw`;
+
+  test("usuwa konta firma.pl, zakłada demo bez admina, nie rusza prawdziwych danych; idempotentny", async () => {
+    // Stan jak na produkcji: seed bez historii, prawdziwy admin, auta już jeździły,
+    // prawdziwa rezerwacja na Octavię 15.12 (koliduje z demo).
+    await db.query("UPDATE auth.users SET email = 'szef@cepixel.com' WHERE id = $1", [ADMIN]);
+    await db.query("UPDATE profiles SET email = 'szef@cepixel.com' WHERE id = $1", [ADMIN]);
+    await db.query("UPDATE vehicles SET current_odometer_km = 47000 WHERE id = $1", [CAR]);
+    const real = (
+      await db.query(
+        `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end)
+         VALUES ($1, $2, 'Prawdziwy wyjazd', $3, $4) RETURNING id`,
+        [CAR, ADMIN, warsaw("2026-12-15 09:00"), warsaw("2026-12-15 11:00")],
+      )
+    ).rows[0].id;
+    // Domeny jak na produkcji (bez firma.pl) — skrypt ma ich nie zmienić.
+    await db.query("SELECT set_allowed_email_domain('jobiren.com')");
+    const domains = await one("SELECT array_agg(domain ORDER BY domain) AS d FROM allowed_email_domains");
+
+    await db.exec(script);
+    await db.exec(script);
+
+    assert.equal((await one("SELECT count(*)::int AS n FROM profiles WHERE email LIKE '%@firma.pl'")).n, 0);
+    assert.equal((await one("SELECT count(*)::int AS n FROM auth.users WHERE email LIKE '%@firma.pl'")).n, 0);
+    const demo = await one(
+      "SELECT count(*)::int AS n, count(*) FILTER (WHERE role = 'admin')::int AS admins FROM profiles WHERE email LIKE 'demo.%'",
+    );
+    assert.deepEqual(demo, { n: 6, admins: 0 });
+    assert.equal((await one("SELECT role FROM profiles WHERE id = $1", [ADMIN])).role, "admin");
+
+    // Listopad z zadania: 12 wyjazdów, 1521 km.
+    const nov = await one(
+      `SELECT count(*)::int AS n, sum(t.distance_km)::int AS km FROM trip_logs t
+         JOIN reservations r ON r.id = t.reservation_id
+        WHERE r.actual_end >= '2026-11-01' AND r.actual_end < '2026-12-01'`,
+    );
+    assert.deepEqual(nov, { n: 12, km: 1521 });
+
+    // Grudzień: wszystkie stany do przetestowania.
+    const dec = (
+      await db.query(
+        `SELECT type, status, count(*)::int AS n FROM reservations
+          WHERE id::text LIKE 'dddddddd-0000-0000-0001-%' AND planned_start >= '2026-12-01'
+          GROUP BY type, status ORDER BY type, status`,
+      )
+    ).rows;
+    assert.deepEqual(dec, [
+      { type: "maintenance", status: "booked", n: 2 },
+      { type: "trip", status: "booked", n: 10 }, // 11 zaplanowanych minus kolizja z prawdziwą rezerwacją
+      { type: "trip", status: "cancelled", n: 1 },
+      { type: "trip", status: "completed", n: 9 },
+      { type: "trip", status: "expired", n: 1 },
+    ]);
+
+    // Prawdziwa rezerwacja nietknięta, demo z nią kolidujące pominięte.
+    assert.equal((await one("SELECT status FROM reservations WHERE id = $1", [real])).status, "booked");
+
+    // Liczniki: Octavia już ponad demo (47000) — bez zmian; pozostałe podniesione do stanu po demo.
+    const km = (await db.query("SELECT id, current_odometer_km AS km FROM vehicles ORDER BY id")).rows;
+    assert.deepEqual(
+      km.map((v) => v.km),
+      [47000, 63020, 89578],
+    );
+
+    assert.deepEqual(
+      (await one("SELECT array_agg(domain ORDER BY domain) AS d FROM allowed_email_domains")).d,
+      domains.d,
+    );
+    assert.equal(
+      (await one("SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_trip_logs_odometer_start'")).tgenabled,
+      "O",
     );
   });
 });
