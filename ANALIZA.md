@@ -100,7 +100,7 @@ Kluczowe ograniczenia:
 
 ## 6. Zakres MVP
 
-**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (dzień → godziny → cel → wolne auto; także kilkudniowa), przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → wolne auto; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
 
 **Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki. Lista oczekujących i historia zmian rezerwacji: po MVP.
 

@@ -8,6 +8,7 @@ import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { createReservation, fetchBusySlots, type BusySlot } from "@/lib/api";
+import { COMMON_PURPOSES } from "@/lib/purposes";
 import { formatTime } from "@/lib/format";
 import {
   PASS_EARLY_MIN,
@@ -26,14 +27,6 @@ import { vehicleImageSrc } from "@/lib/vehicle-images";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/types";
 
-// Najczęstsze cele z arkusza (ANALIZA.md) — jedno dotknięcie zamiast pisania.
-const PURPOSES = [
-  "Oddział firmy",
-  "Klient w Tarnowie",
-  "Klient w Rzeszowie",
-  "Hurtownia Rzeszów",
-  "Magazyn Krosno",
-];
 
 const DURATIONS = [
   { id: "1h", label: "1 h", minutes: 60 },
@@ -53,6 +46,10 @@ type Props = {
   vehicles: Vehicle[];
   /** Auto wybrane z karty na pulpicie (podpowiedź, nie wymóg). */
   preferredVehicleId: string | null;
+  /** Cel wybrany na ekranie startowym (np. z ostatnich). */
+  initialPurpose?: string;
+  /** Podpowiedzi celu pod polem; domyślnie najczęstsze z arkusza. */
+  purposeHints?: string[];
   onCreated: () => void;
 };
 
@@ -109,6 +106,8 @@ function ReserveForm({
   userId,
   vehicles,
   preferredVehicleId,
+  initialPurpose = "",
+  purposeHints = COMMON_PURPOSES,
   onCreated,
   onOpenChange,
 }: Omit<Props, "open">) {
@@ -120,7 +119,7 @@ function ReserveForm({
   const [duration, setDuration] = useState<DurationId>("2h");
   const [endDay, setEndDay] = useState<Date>(() => days[1] ?? days[0]);
   const [endMin, setEndMin] = useState<number>(DAY_END);
-  const [purpose, setPurpose] = useState("");
+  const [purpose, setPurpose] = useState(initialPurpose);
   const [vehicleId, setVehicleId] = useState<string | null>(preferredVehicleId);
   const [busy, setBusy] = useState<BusySlot[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -230,12 +229,51 @@ function ReserveForm({
     onCreated();
   }
 
+  const chosenName = vehicles.find((v) => v.id === chosen)?.name ?? null;
+
   const summary = `${dayLabel(day, now)} ${minutesLabel(startMin)} – ${
     duration === "multi" ? `${dayLabel(endDay, now)} ` : ""
   }${formatTime(range.end.toISOString())}`;
 
   return (
     <div className="space-y-6">
+      <Section title="Dokąd?">
+        <div className="relative">
+          <MapPin className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-zinc-500" />
+          <Input
+            value={purpose}
+            onChange={(e) => {
+              setPurpose(e.target.value);
+              setError(null);
+            }}
+            onFocus={(e) => scrollInputIntoView(e.currentTarget)}
+            placeholder="Cel wyjazdu, np. klient w Tarnowie"
+            enterKeyHint="done"
+            className="h-14 rounded-2xl border-0 bg-zinc-100 pl-10 text-base font-medium"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {purposeHints.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => {
+                setPurpose(p);
+                setError(null);
+              }}
+              className={cn(
+                "rounded-full border px-3.5 py-2 text-sm font-medium transition-colors",
+                purpose === p
+                  ? "border-zinc-900 bg-zinc-900 text-white"
+                  : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
+              )}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+      </Section>
+
       <Section title="Kiedy">
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
           {days.map((d) => (
@@ -323,44 +361,7 @@ function ReserveForm({
         </p>
       </Section>
 
-      <Section title="Cel wyjazdu">
-        <div className="relative">
-          <MapPin className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
-          <Input
-            value={purpose}
-            onChange={(e) => {
-              setPurpose(e.target.value);
-              setError(null);
-            }}
-            onFocus={(e) => scrollInputIntoView(e.currentTarget)}
-            placeholder="np. Klient w Tarnowie"
-            enterKeyHint="done"
-            className="h-12 rounded-xl pl-9 text-base"
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {PURPOSES.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => {
-                setPurpose(p);
-                setError(null);
-              }}
-              className={cn(
-                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                purpose === p
-                  ? "border-zinc-900 bg-zinc-900 text-white"
-                  : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
-              )}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Auto">
+      <Section title="Wybierz auto">
         <ul className="space-y-2">
           {vehicles.map((v) => {
             const conflict = availability.get(v.id);
@@ -374,24 +375,24 @@ function ReserveForm({
                   onClick={() => setVehicleId(v.id)}
                   aria-pressed={selected}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition-colors",
+                    "flex w-full items-center gap-3 rounded-2xl border-2 p-2.5 text-left transition-colors",
                     selected
-                      ? "border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900"
-                      : "border-zinc-200 bg-white hover:bg-zinc-50",
+                      ? "border-zinc-900 bg-zinc-50"
+                      : "border-transparent bg-white hover:bg-zinc-50",
                     !free && "cursor-not-allowed opacity-55",
                   )}
                 >
-                  <span className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-zinc-100">
+                  <span className="relative h-14 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
                     <Image
                       src={vehicleImageSrc(v)}
                       alt=""
                       fill
-                      sizes="64px"
+                      sizes="80px"
                       className="object-cover"
                     />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-zinc-900">
+                    <span className="block truncate text-base font-semibold text-zinc-900">
                       {v.name}
                     </span>
                     <span className="block font-mono text-xs text-zinc-500">
@@ -439,14 +440,18 @@ function ReserveForm({
       <div className="sticky bottom-0 -mx-4 border-t border-zinc-100 bg-white/95 px-4 pb-1 pt-3 backdrop-blur md:static md:mx-0 md:border-0 md:p-0">
         <Button
           size="touch"
-          className="w-full"
+          className="h-14 w-full rounded-2xl text-base"
           disabled={submitting || busy === null}
           onClick={() => void submit()}
         >
-          {submitting ? "Rezerwuję…" : "Zarezerwuj"}
+          {submitting
+            ? "Rezerwuję…"
+            : chosenName
+              ? `Zarezerwuj ${chosenName}`
+              : "Zarezerwuj"}
         </Button>
-        <p className="mt-2 text-center text-xs text-zinc-500">
-          Auta wydajemy {WORK_HOURS_LABEL}. Nieodebrana rezerwacja wygasa po 30 min.
+        <p className="mt-2 text-center text-xs text-zinc-400">
+          {WORK_HOURS_LABEL} · bez odbioru wygasa po 30 min
         </p>
       </div>
     </div>
@@ -459,10 +464,14 @@ export function ReserveSheet({ open, ...rest }: Props) {
       open={open}
       onOpenChange={rest.onOpenChange}
       title="Nowa rezerwacja"
-      description="Wybierz termin i cel — pokażemy wolne auta."
       className="sm:max-w-lg md:max-h-[90dvh] md:overflow-y-auto"
     >
-      {open ? <ReserveForm key={rest.preferredVehicleId ?? "any"} {...rest} /> : null}
+      {open ? (
+        <ReserveForm
+          key={`${rest.preferredVehicleId ?? "any"}:${rest.initialPurpose ?? ""}`}
+          {...rest}
+        />
+      ) : null}
     </ResponsiveSheet>
   );
 }

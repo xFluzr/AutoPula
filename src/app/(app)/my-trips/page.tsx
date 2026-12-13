@@ -3,13 +3,10 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { TripList } from "@/components/fleet/trip-list";
-import { PageHeader } from "@/components/layout/page-header";
-import { formatKm } from "@/lib/format";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/auth-context";
 import { cancelReservation, expireNoShows, fetchMyReservations } from "@/lib/api";
 import type { ReservationWithMeta } from "@/types";
@@ -66,22 +63,6 @@ export default function MyTripsPage() {
     [items],
   );
 
-  // Podsumowanie bieżącego miesiąca: te same dane, które dostaje księgowość.
-  const month = useMemo(() => {
-    const now = new Date();
-    const done = items.filter((r) => {
-      if (r.status !== "completed" || !r.actual_end) return false;
-      const d = new Date(r.actual_end);
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    });
-    return {
-      label: now.toLocaleDateString("pl-PL", { month: "long" }),
-      km: done.reduce((acc, r) => acc + (r.trip_log?.distance_km ?? 0), 0),
-      trips: done.length,
-      cars: new Set(done.map((r) => r.vehicle?.name).filter(Boolean)).size,
-    };
-  }, [items]);
-
   async function confirmCancel() {
     if (!user || !cancelId) return;
     setBusy(true);
@@ -99,26 +80,7 @@ export default function MyTripsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Moje przejazdy"
-        description="Nadchodzące rezerwacje i historia Twoich wyjazdów."
-      />
-
-      <section
-        aria-label="Podsumowanie miesiąca"
-        className="grid grid-cols-3 divide-x divide-zinc-100 rounded-2xl border border-zinc-200 bg-white shadow-xs"
-      >
-        {[
-          { label: `Km · ${month.label}`, value: loading ? "…" : formatKm(month.km) },
-          { label: "Wyjazdy", value: loading ? "…" : String(month.trips) },
-          { label: "Auta", value: loading ? "…" : String(month.cars) },
-        ].map((k) => (
-          <div key={k.label} className="px-3 py-3.5 sm:px-5">
-            <p className="truncate text-xs font-medium text-zinc-500">{k.label}</p>
-            <p className="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900 sm:text-2xl">{k.value}</p>
-          </div>
-        ))}
-      </section>
+      <h1 className="pt-2 text-[1.75rem] font-bold tracking-tight text-zinc-900">Przejazdy</h1>
 
       {loadError ? (
         <div
@@ -132,34 +94,31 @@ export default function MyTripsPage() {
         </div>
       ) : null}
 
-      <Tabs defaultValue="upcoming">
-        <TabsList className="w-full sm:w-auto">
-          <TabsTrigger value="upcoming" className="flex-1 sm:flex-none">
-            Nadchodzące ({upcoming.length})
-          </TabsTrigger>
-          <TabsTrigger value="past" className="flex-1 sm:flex-none">
-            Historia
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="upcoming" className="mt-4">
+      {loading || upcoming.length > 0 ? (
+        <section aria-labelledby="upcoming-title" className="space-y-1">
+          <h2 id="upcoming-title" className="text-sm font-semibold text-zinc-500">
+            Nadchodzące
+          </h2>
           <TripList
             list={upcoming}
             loading={loading}
-            empty="Brak nadchodzących rezerwacji."
+            empty=""
             onCancel={(id) => {
               setCancelId(id);
               setReason("");
             }}
           />
-        </TabsContent>
-        <TabsContent value="past" className="mt-4">
-          <TripList
-            list={past}
-            loading={loading}
-            empty="Brak historii przejazdów."
-          />
-        </TabsContent>
-      </Tabs>
+        </section>
+      ) : null}
+
+      {!loading ? (
+        <section aria-labelledby="past-title" className="space-y-1">
+          <h2 id="past-title" className="text-sm font-semibold text-zinc-500">
+            Historia
+          </h2>
+          <TripList list={past} empty="Nie masz jeszcze przejazdów." />
+        </section>
+      ) : null}
 
       <ResponsiveSheet
         open={Boolean(cancelId)}

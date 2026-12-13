@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/contexts/auth-context";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, isAdmin } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -32,6 +32,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   if (!user) return null;
+
+  // Pracownik: jeden ekran jak w aplikacji mobilnej, także na desktopie (kolumna szerokości telefonu).
+  if (!isAdmin) {
+    return (
+      <div className="min-h-dvh bg-zinc-100">
+        <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-white md:border-x md:border-zinc-200">
+          <MobileHeader minimal />
+          <main className="flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-1">
+            {children}
+          </main>
+          <BottomNav minimal />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-dvh bg-zinc-50">

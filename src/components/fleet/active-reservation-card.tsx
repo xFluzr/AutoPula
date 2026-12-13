@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Clock, KeyRound, MapPin, Plus } from "lucide-react";
+import { KeyRound, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatRange } from "@/lib/format";
+import { formatTime } from "@/lib/format";
 import { dayLabel, passState } from "@/lib/reservation-time";
 import { vehicleImageSrc } from "@/lib/vehicle-images";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,11 @@ function useNow(intervalMs = 30_000) {
   return now;
 }
 
+function clock(d: Date) {
+  return d.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Aktywna rezerwacja jako główny element ekranu: status, auto, jedna główna akcja. */
 export function ActiveReservationCard({
   reservation,
   vehicle,
@@ -44,113 +49,105 @@ export function ActiveReservationCard({
   const inProgress = reservation.status === "in_progress";
   const state = passState(reservation, now);
   const late = inProgress && new Date(reservation.effective_end) < now;
-
-  const badge = inProgress
-    ? late
-      ? { label: "Spóźniony zwrot", className: "bg-rose-600 text-white" }
-      : { label: "W trasie", className: "bg-amber-500 text-white" }
-    : state.kind === "valid"
-      ? { label: "Do odbioru", className: "bg-emerald-600 text-white" }
-      : { label: "Zaplanowana", className: "bg-zinc-900 text-white" };
-
   const start = new Date(reservation.planned_start);
+  const end = new Date(reservation.effective_end);
+
+  const head = inProgress
+    ? late
+      ? { title: "Spóźniony zwrot", sub: `Zwrot był planowany na ${clock(end)}`, dot: "bg-rose-500" }
+      : { title: "W trasie", sub: `Zwrot do ${clock(end)}`, dot: "bg-amber-500" }
+    : state.kind === "valid"
+      ? { title: "Auto czeka na Ciebie", sub: "Pokaż przepustkę na portierni", dot: "bg-emerald-500" }
+      : state.kind === "too_early"
+        ? {
+            title: `Odbiór od ${clock(state.from)}`,
+            sub: `${dayLabel(start, now)}, ${clock(start)}–${formatTime(reservation.effective_end)}`,
+            dot: "bg-zinc-400",
+          }
+        : { title: "Rezerwacja wygasła", sub: "Auto nie zostało odebrane w ciągu 30 min", dot: "bg-rose-500" };
 
   return (
-    <article className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm">
-      <div className="flex gap-4 p-4 sm:p-5">
-        <div className="min-w-0 flex-1 space-y-2">
-          <span className={cn("inline-flex rounded-full px-2.5 py-1 text-xs font-semibold", badge.className)}>
-            {badge.label}
-          </span>
-          <div>
-            <h2 className="truncate text-xl font-semibold tracking-tight text-zinc-900">
-              {vehicle.name}
-            </h2>
-            <p className="font-mono text-sm text-zinc-500">{vehicle.plate_number}</p>
-          </div>
-          <dl className="space-y-1 text-sm text-zinc-700">
-            <div className="flex items-center gap-2">
-              <Clock className="size-4 shrink-0 text-zinc-400" />
-              <dt className="sr-only">Termin</dt>
-              <dd>
-                {dayLabel(start, now)}, {formatRange(reservation.planned_start, reservation.effective_end)}
-              </dd>
-            </div>
-            <div className="flex items-center gap-2">
-              <MapPin className="size-4 shrink-0 text-zinc-400" />
-              <dt className="sr-only">Cel</dt>
-              <dd className="truncate">{reservation.purpose}</dd>
-            </div>
-          </dl>
+    <article className="overflow-hidden rounded-3xl bg-zinc-50 ring-1 ring-zinc-200">
+      <div className="space-y-4 p-4">
+        <div>
+          <p className="flex items-center gap-2 text-2xl font-bold tracking-tight text-zinc-900">
+            <span className={cn("size-2.5 shrink-0 rounded-full", head.dot)} />
+            {head.title}
+          </p>
+          <p className="mt-0.5 text-sm text-zinc-500">{head.sub}</p>
         </div>
-        <div className="relative hidden h-24 w-32 shrink-0 overflow-hidden rounded-2xl bg-zinc-100 min-[380px]:block sm:h-28 sm:w-44">
-          <Image
-            src={vehicleImageSrc(vehicle)}
-            alt={vehicle.name}
-            fill
-            className="object-cover"
-            sizes="176px"
-            priority
-          />
+
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-base font-semibold text-zinc-900">{vehicle.name}</p>
+            <span className="mt-1 inline-block rounded-md border-2 border-zinc-900 bg-white px-1.5 py-0.5 font-mono text-sm font-bold tracking-wider text-zinc-900">
+              {vehicle.plate_number}
+            </span>
+            <p className="mt-2 flex items-center gap-1.5 truncate text-sm text-zinc-600">
+              <MapPin className="size-4 shrink-0 text-zinc-400" />
+              {reservation.purpose}
+            </p>
+          </div>
+          <div className="relative h-20 w-28 shrink-0 overflow-hidden rounded-2xl bg-zinc-100">
+            <Image
+              src={vehicleImageSrc(vehicle)}
+              alt={vehicle.name}
+              fill
+              className="object-cover"
+              sizes="112px"
+              priority
+            />
+          </div>
         </div>
       </div>
 
-      <div className="space-y-2 border-t border-zinc-100 bg-zinc-50/60 p-4 sm:p-5">
-        {state.kind === "too_early" ? (
-          <p className="text-sm text-zinc-600">
-            Przepustka i odbiór auta od{" "}
-            <span className="font-semibold text-zinc-900">
-              {state.from.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}
-            </span>
-            {dayLabel(state.from, now) !== "Dziś" ? ` (${dayLabel(state.from, now).toLowerCase()})` : ""}.{" "}
-            <Link href="/my-trips" className="font-medium text-zinc-900 underline underline-offset-4">
-              Zmień lub anuluj
-            </Link>
-          </p>
-        ) : null}
-
+      <div className="space-y-2 px-4 pb-4">
         {!inProgress && state.kind === "valid" ? (
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Button size="touch" className="bg-emerald-600 hover:bg-emerald-700" onClick={onShowPass}>
+          <>
+            <Button
+              size="touch"
+              className="h-14 w-full rounded-2xl bg-emerald-600 text-base hover:bg-emerald-700"
+              onClick={onShowPass}
+            >
               <KeyRound className="size-5" />
               Pokaż portierowi
             </Button>
-            <Button size="touch" variant="outline" onClick={onPickup}>
+            <Button size="touch" variant="ghost" className="w-full rounded-2xl" onClick={onPickup}>
               Mam kluczyk — wpisz licznik
             </Button>
-          </div>
+          </>
         ) : null}
 
-        {!inProgress && state.kind === "expired" ? (
-          <p className="text-sm font-medium text-rose-700">
-            Rezerwacja wygasła — auto nie zostało odebrane w ciągu 30 minut.
-          </p>
+        {!inProgress && state.kind === "too_early" ? (
+          <Link
+            href="/my-trips"
+            className="block text-center text-sm font-medium text-zinc-600 underline underline-offset-4"
+          >
+            Zmień lub anuluj
+          </Link>
         ) : null}
 
         {inProgress ? (
           <>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button size="touch" onClick={onReturn}>
-                Zwróć auto
-              </Button>
-              <Button size="touch" variant="outline" onClick={onShowPass}>
-                <KeyRound className="size-5" />
-                Przepustka
-              </Button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
+            <Button size="touch" className="h-14 w-full rounded-2xl text-base" onClick={onReturn}>
+              Zwróć auto
+            </Button>
+            <div className="grid grid-cols-3 gap-2">
               {([30, 60] as const).map((m) => (
                 <Button
                   key={m}
-                  variant="ghost"
-                  className="h-11 rounded-xl text-sm text-zinc-700"
+                  variant="outline"
+                  className="h-11 rounded-xl bg-white text-sm"
                   disabled={extending}
                   onClick={() => onExtend(m)}
                 >
-                  <Plus className="size-4" />
-                  Przedłuż o {m} min
+                  +{m} min
                 </Button>
               ))}
+              <Button variant="outline" className="h-11 rounded-xl bg-white text-sm" onClick={onShowPass}>
+                <KeyRound className="size-4" />
+                Przepustka
+              </Button>
             </div>
           </>
         ) : null}
