@@ -59,7 +59,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | # | Sytuacja | Zachowanie |
 |---|----------|------------|
 | 1 | Wcześniejszy zwrot | `actual_end` skraca blokadę, slot wolny od razu |
-| 2 | Spóźnienie, ktoś czeka | Zwrot zapisuje się bez blokady (zakończona rezerwacja nie koliduje z następną); spóźniony widzi na karcie „Spóźniony zwrot” i godzinę planowanego zwrotu |
+| 2 | Spóźnienie, ktoś czeka | Przy „Odbierz” system sprawdza, czy auto wróciło. Jeśli nie, sam przenosi rezerwację na inne wolne auto (pracownik nie wybiera); gdy wolnego nie ma, blokuje odbiór z informacją, kto i do kiedy miał auto, i powiadamia spóźnionego oraz admina. Po zwrocie czekający dostaje „Auto wróciło”. Spóźnione auto nie jest oferowane jako wolne przez najbliższe 2 h. Zwrot zawsze się zapisuje |
 | 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
 | 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
 | 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg okresu zakończenia |

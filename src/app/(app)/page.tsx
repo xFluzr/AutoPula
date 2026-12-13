@@ -23,6 +23,7 @@ import {
   fetchMyReservations,
   fetchReservations,
   fetchVehiclesWithStatus,
+  preparePickup,
 } from "@/lib/api";
 import { recentPurposes } from "@/lib/purposes";
 import type { ReservationWithMeta, VehicleWithStatus } from "@/types";
@@ -88,6 +89,27 @@ export default function DashboardPage() {
     }
     toast.success(`Przedłużono o ${minutes} min`);
     await reload();
+  }
+
+  // Przed licznikiem: czy auto jest na miejscu (spóźniony zwrot → inne auto albo czekanie).
+  async function handlePickup() {
+    if (!active) return;
+    const check = await preparePickup(active.id);
+    if (check.status === "ok") {
+      setPickupOpen(true);
+      return;
+    }
+    if (check.status === "moved") {
+      toast(`${check.from_vehicle} jeszcze nie wróciło — weź ${check.vehicle_name}`, {
+        description: `Rejestracja ${check.plate_number}. Rezerwacja przeniesiona automatycznie.`,
+        duration: Infinity,
+        closeButton: true,
+      });
+      await reload();
+      setPickupOpen(true);
+      return;
+    }
+    toast.error(check.message, { duration: Infinity, closeButton: true });
   }
 
   function openReserve(vehicleId: string | null, purpose = "") {
@@ -182,7 +204,7 @@ export default function DashboardPage() {
               reservation={active}
               vehicle={activeVehicle}
               extending={extending}
-              onPickup={() => setPickupOpen(true)}
+              onPickup={() => void handlePickup()}
               onShowPass={() => setPassOpen(true)}
               onReturn={() => setReturnOpen(true)}
               onExtend={handleExtend}
@@ -341,7 +363,7 @@ export default function DashboardPage() {
             reservation={active}
             vehicle={activeVehicle}
             extending={extending}
-            onPickup={() => setPickupOpen(true)}
+            onPickup={() => void handlePickup()}
             onShowPass={() => setPassOpen(true)}
             onReturn={() => setReturnOpen(true)}
             onExtend={handleExtend}

@@ -34,7 +34,7 @@ function toMessage(error: PostgrestError): string {
         : error.message;
     case "23514":
       // Reguły z triggerów i RPC (godziny, serwis, lista oczekujących) — komunikat po polsku z bazy.
-      for (const prefix of ["trip_hours:", "maintenance:", "waitlist_hold:", "waitlist:"]) {
+      for (const prefix of ["trip_hours:", "maintenance:", "waitlist_hold:", "waitlist:", "late_return:"]) {
         if (error.message.startsWith(prefix)) {
           return error.message.slice(prefix.length).trim();
         }
@@ -367,6 +367,23 @@ export async function rescheduleReservation(input: {
     p_vehicle_id: input.vehicle_id,
   });
   return error ? fail(error) : { ok: true };
+}
+
+export type PickupCheck =
+  | { status: "ok" }
+  | { status: "moved"; from_vehicle: string; vehicle_id: string; vehicle_name: string; plate_number: string }
+  | { status: "wait" | "blocked"; message: string };
+
+/**
+ * Krok przed odbiorem (0021): auto jeszcze w trasie po terminie → baza sama przenosi
+ * rezerwację na inne wolne auto albo zwraca powód blokady (i powiadamia spóźnionego oraz admina).
+ */
+export async function preparePickup(reservationId: string): Promise<PickupCheck> {
+  const { data, error } = await getSupabaseBrowserClient().rpc("prepare_pickup", {
+    p_reservation_id: reservationId,
+  });
+  if (error) return { status: "blocked", message: toMessage(error) };
+  return data as PickupCheck;
 }
 
 export async function pickupVehicle(
