@@ -35,12 +35,16 @@ export interface WaitlistEntry {
   reservation_id: string | null;
 }
 
-/** Powiadomienie w aplikacji (tabela notifications), np. „zwolniło się auto”. */
+/**
+ * Powiadomienie w aplikacji (tabela notifications):
+ * slot_free — auto wolne w terminie, na który czekam (lista oczekujących);
+ * vehicle_freed — ktoś anulował rezerwację, auto wolne dla wszystkich (0019).
+ */
 export interface AppNotification {
   id: string;
   user_id: string;
   created_at: string;
-  kind: "slot_free";
+  kind: "slot_free" | "vehicle_freed";
   title: string;
   body: string;
   waitlist_id: string | null;
