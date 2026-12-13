@@ -1093,3 +1093,87 @@ describe("14. Domena wymuszana w bazie dla istniejących kont", () => {
     assert.equal((await db.query("SELECT role FROM profiles WHERE id = $1", [ANNA])).rows[0].role, "admin");
   });
 });
+
+describe("15. Zmiana terminu rezerwacji przez pracownika", () => {
+  const CAR3 = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+  const book = async (user, car, s, e, d = db) =>
+    (
+      await as(
+        d,
+        user,
+        `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end)
+         VALUES ($1, $2, 'Klient', $3, $4) RETURNING id`,
+        [car, user, s, e],
+      )
+    ).rows[0].id;
+  const move = (user, id, s, e, car = null, d = db) =>
+    as(d, user, "SELECT reschedule_reservation($1, $2, $3, $4)", [id, s, e, car]);
+  const row = async (id) =>
+    (await db.query("SELECT vehicle_id, planned_start, planned_end, status FROM reservations WHERE id = $1", [id])).rows[0];
+
+  test("właściciel przesuwa termin na wolny; historia zapisuje 'rescheduled'", async () => {
+    const id = await book(ANNA, CAR, "2030-01-07 10:00+01", "2030-01-07 12:00+01");
+    await move(ANNA, id, "2030-01-07 13:00+01", "2030-01-07 15:00+01");
+    const r = await row(id);
+    assert.equal(r.planned_start.toISOString(), "2030-01-07T12:00:00.000Z");
+    assert.equal(r.planned_end.toISOString(), "2030-01-07T14:00:00.000Z");
+    const ev = (
+      await db.query("SELECT action, actor_id FROM reservation_events WHERE reservation_id = $1 ORDER BY id", [id])
+    ).rows;
+    assert.deepEqual(ev.at(-1), { action: "rescheduled", actor_id: ANNA });
+  });
+
+  test("termin zajęty → 23P01 i rezerwacja bez zmian; na inne wolne auto można", async () => {
+    const mine = await book(ANNA, CAR, "2030-01-07 08:00+01", "2030-01-07 10:00+01");
+    await book(PIOTR, CAR, "2030-01-07 12:00+01", "2030-01-07 14:00+01");
+    assert.equal(await errorCode(move(ANNA, mine, "2030-01-07 11:00+01", "2030-01-07 13:00+01")), "23P01");
+    assert.equal((await row(mine)).planned_start.toISOString(), "2030-01-07T07:00:00.000Z");
+    // Wydłużenie w obrębie własnej rezerwacji nie koliduje samo ze sobą.
+    await move(ANNA, mine, "2030-01-07 08:00+01", "2030-01-07 11:30+01");
+    // Inne auto w zajętym dla Octavii czasie.
+    await move(ANNA, mine, "2030-01-07 11:00+01", "2030-01-07 13:00+01", CAR2);
+    assert.equal((await row(mine)).vehicle_id, CAR2);
+  });
+
+  test("tylko właściciel lub admin, tylko przed odbiorem, nie w przeszłość, w godzinach 8–18", async () => {
+    const id = await book(ANNA, CAR, "2030-01-07 10:00+01", "2030-01-07 12:00+01");
+    assert.equal(await errorCode(move(PIOTR, id, "2030-01-07 13:00+01", "2030-01-07 14:00+01")), "42501");
+    await move(ADMIN, id, "2030-01-07 13:00+01", "2030-01-07 14:00+01");
+    assert.equal(await errorCode(move(ANNA, id, "2020-01-06 10:00+01", "2020-01-06 12:00+01")), "23514");
+    assert.equal(await errorCode(move(ANNA, id, "2030-01-07 14:00+01", "2030-01-07 13:00+01")), "23514");
+
+    const running = await reserve(ANNA, CAR3, -0.25, 2);
+    const km = (await db.query("SELECT current_odometer_km AS km FROM vehicles WHERE id = $1", [CAR3])).rows[0].km;
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [running, km]);
+    assert.equal(await errorCode(move(ANNA, running, "2030-01-08 10:00+01", "2030-01-08 12:00+01")), "23514");
+
+    const hdb = await createTestDb({ tripHours: true });
+    const h = await book(ANNA, CAR, "2030-01-07 10:00+01", "2030-01-07 12:00+01", hdb);
+    assert.equal(
+      await errorCode(move(ANNA, h, "2030-01-05 10:00+01", "2030-01-05 12:00+01", null, hdb)),
+      "23514", // sobota
+    );
+  });
+
+  test("zwolniony stary termin powiadamia listę oczekujących; nowy zamyka własny wpis", async () => {
+    const S = "2030-01-07 10:00+01";
+    const E = "2030-01-07 12:00+01";
+    const a = await book(PIOTR, CAR, S, E);
+    await book(PIOTR, CAR2, S, E);
+    await book(ADMIN, CAR3, S, E);
+    await as(db, ANNA, "SELECT join_waitlist(NULL, $1, $2, 'Klient')", [S, E]);
+    await move(PIOTR, a, "2030-01-07 14:00+01", "2030-01-07 16:00+01");
+    const n = (await as(db, ANNA, "SELECT count(*)::int AS n FROM notifications")).rows[0].n;
+    assert.equal(n, 1);
+
+    // Piotr czeka na 15–17, a przesuwa swoją rezerwację na ten termin → wpis zamknięty.
+    const b = await book(PIOTR, CAR2, "2030-01-08 08:00+01", "2030-01-08 09:00+01");
+    await book(ADMIN, CAR, "2030-01-08 15:00+01", "2030-01-08 17:00+01");
+    await book(ANNA, CAR3, "2030-01-08 15:00+01", "2030-01-08 17:00+01");
+    await book(ANNA, CAR2, "2030-01-08 15:00+01", "2030-01-08 17:00+01");
+    const w = (await as(db, PIOTR, "SELECT join_waitlist(NULL, '2030-01-08 15:00+01', '2030-01-08 17:00+01', 'X') AS id")).rows[0].id;
+    await db.query("DELETE FROM reservations WHERE vehicle_id = $1 AND planned_start = '2030-01-08 15:00+01'", [CAR2]);
+    await move(PIOTR, b, "2030-01-08 15:00+01", "2030-01-08 17:00+01");
+    assert.equal((await db.query("SELECT status FROM waitlist WHERE id = $1", [w])).rows[0].status, "booked");
+  });
+});

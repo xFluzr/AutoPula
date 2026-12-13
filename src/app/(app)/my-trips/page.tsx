@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { ReservationHistory } from "@/components/fleet/reservation-history";
+import { ReserveSheet } from "@/components/fleet/reserve-sheet";
 import { TripList } from "@/components/fleet/trip-list";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/auth-context";
-import { cancelReservation, expireNoShows, fetchMyReservations } from "@/lib/api";
+import { cancelReservation, expireNoShows, fetchMyReservations, fetchVehicles } from "@/lib/api";
 import { formatDateTime, formatKm } from "@/lib/format";
 import { RESERVATION_STATUS } from "@/lib/status";
-import type { ReservationWithMeta } from "@/types";
+import type { ReservationWithMeta, Vehicle } from "@/types";
 
 export default function MyTripsPage() {
   const { user } = useAuth();
@@ -21,6 +22,8 @@ export default function MyTripsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReservationWithMeta | null>(null);
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ReservationWithMeta | null>(null);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [, startTransition] = useTransition();
@@ -30,9 +33,10 @@ export default function MyTripsPage() {
     startTransition(() => setLoading(true));
     try {
       await expireNoShows();
-      const list = await fetchMyReservations(user.id);
+      const [list, cars] = await Promise.all([fetchMyReservations(user.id), fetchVehicles()]);
       startTransition(() => {
         setItems(list);
+        setVehicles(cars);
         setLoadError(null);
         setLoading(false);
       });
@@ -149,22 +153,46 @@ export default function MyTripsPage() {
               <ReservationHistory reservationId={selected.id} viewerId={user.id} />
             </section>
             {selected.status === "booked" ? (
-              <Button
-                variant="outline"
-                size="touch"
-                className="w-full text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-                onClick={() => {
-                  setCancelId(selected.id);
-                  setReason("");
-                  setSelected(null);
-                }}
-              >
-                Anuluj rezerwację
-              </Button>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Button
+                  size="touch"
+                  className="w-full"
+                  onClick={() => {
+                    setEditing(selected);
+                    setSelected(null);
+                  }}
+                >
+                  Zmień termin
+                </Button>
+                <Button
+                  variant="outline"
+                  size="touch"
+                  className="w-full text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                  onClick={() => {
+                    setCancelId(selected.id);
+                    setReason("");
+                    setSelected(null);
+                  }}
+                >
+                  Anuluj rezerwację
+                </Button>
+              </div>
             ) : null}
           </div>
         ) : null}
       </ResponsiveSheet>
+
+      {user ? (
+        <ReserveSheet
+          open={Boolean(editing)}
+          onOpenChange={(o) => !o && setEditing(null)}
+          userId={user.id}
+          vehicles={vehicles}
+          preferredVehicleId={null}
+          editing={editing}
+          onCreated={reload}
+        />
+      ) : null}
 
       <ResponsiveSheet
         open={Boolean(cancelId)}

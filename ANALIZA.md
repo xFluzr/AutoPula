@@ -78,6 +78,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 18 | Wszystkie auta zajęte w wybranym terminie | Lista oczekujących: powiadomienie w aplikacji, gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot); rezerwacja jednym dotknięciem, kto pierwszy ten jedzie |
 | 19 | Odejście / zastępstwo administratora | Admin nadaje rolę innym w aplikacji; sobie roli nie odbierze, więc zawsze zostaje co najmniej jeden admin; konta demo nie mogą być adminem |
 | 20 | Zmiana domeny firmy / zwolniony pracownik z innej domeny | Baza blokuje logowanie i odświeżanie sesji kontom spoza domeny i odbiera im uprawnienia admina; dane zostają, blokada znika, gdy domena wróci |
+| 21 | Zmiana planów: wyjazd przesunięty na inną godzinę | Pracownik sam zmienia termin (lub auto) przed odbiorem, jeśli jest wolne — bez anulowania i ryzyka utraty auta; pasek wolnych godzin podpowiada termin; zwolniony stary termin powiadamia listę oczekujących |
 
 ## 5. Model danych
 
