@@ -115,6 +115,8 @@ Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase
 - Zaplanowany tydzień 14–18.12.2026 w tym samym układzie co listopad (12 rezerwacji `booked`, w tym całodniowe „na wszelki wypadek”). Konta demo nikt nie odbiera, więc 30 min po starcie każda rezerwacja wygasa i auto wraca do puli: tak widać regułę no-show w działaniu.
 - Seed jest idempotentny; historia nie jest dodawana do bazy, w której auta mają już inny stan licznika.
 
+**Produkcja: `supabase/demo/produkcja.sql`** (raz, ręcznie w SQL Editor; nie jest migracją). Usuwa konta `@firma.pl` z seeda i zakłada konta demo na domenach firmy z prefiksem `demo.` (np. `demo.anna@cepixel.com`): prefiks chroni przed przejęciem konta przez prawdziwą osobę o tym samym adresie, a żadne konto demo nie jest adminem. Dogrywa listopad 16–20.11 z zadania oraz dwa tygodnie grudnia do testowania wszystkich funkcji: 7–11.12 (zakończone, spóźniony zwrot, kilkudniowy, anulowany, no-show, serwis) i 14–18.12 (zaplanowane, 15.12 wszystkie auta zajęte, kilkudniowy, serwis). Prawdziwych rezerwacji nie rusza (kolidujące demo pomija), liczniki aut tylko podnosi. Pokryty testem.
+
 ## Dostęp dla rekrutacji
 
 Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixel.com`, na czas prac także `gmail.com`. Konto testowe administratora: _(uzupełnij adres)_.
