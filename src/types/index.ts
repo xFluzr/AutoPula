@@ -4,7 +4,8 @@ export type ReservationStatus =
   | "booked"
   | "in_progress"
   | "completed"
-  | "cancelled";
+  | "cancelled"
+  | "expired";
 
 export type ReservationType = "trip" | "maintenance";
 

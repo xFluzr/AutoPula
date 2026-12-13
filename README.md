@@ -30,7 +30,7 @@ tests/db/                testy reguł bazy (wymagania 1, 3, 4, 5, 7 + godziny pr
 
 ## Uruchomienie lokalne
 
-1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0008), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0009), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
 2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
    ```sql
    SELECT public.set_allowed_email_domain('cepixel.com');
@@ -115,6 +115,7 @@ Bez opcjonalnych wartości Site URL, Redirect URLs i klucze Google ustawiasz raz
 
 - 3 auta z analizy i 12 wyjazdów z tygodnia 16–20.11.2026 (zakończone, z licznikami), więc raport za listopad 2026 pokazuje dane z analizy.
 - Konta demo `@firma.pl`: Anna K., Piotr M., Marek W., Tomasz R., Ewa S., Kasia L. oraz `admin@firma.pl` (admin). Służą tylko jako historia rezerwacji: nie mają hasła ani tożsamości Google, nikt się na nie nie loguje. Celowo są na domenie spoza `ALLOWED_EMAIL_DOMAIN`: gdyby leżały na domenie firmy, prawdziwa osoba o tym samym adresie po zalogowaniu przez Google mogłaby przejąć konto demo (Supabase łączy tożsamości po adresie e-mail), łącznie z rolą admina.
+- Zaplanowany tydzień 14–18.12.2026 w tym samym układzie co listopad (12 rezerwacji `booked`, w tym całodniowe „na wszelki wypadek”). Konta demo nikt nie odbiera, więc 30 min po starcie każda rezerwacja wygasa i auto wraca do puli: tak widać regułę no-show w działaniu.
 - Seed jest idempotentny; historia nie jest dodawana do bazy, w której auta mają już inny stan licznika.
 
 ## Dostęp dla rekrutacji
@@ -134,6 +135,8 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 - **Wydanie i zwrot przez funkcje RPC** (`SECURITY DEFINER`, sprawdzają `auth.uid()` i rolę), a nie przez bezpośredni `UPDATE` z klienta.
 - **Prywatność liczników.** Tabela `vehicles` jest czytelna tylko w kolumnach publicznych. Stan licznika zwraca `vehicle_odometers()`: adminowi wszystkie, pracownikowi tylko auta, które ma zarezerwowane.
 - **Dostęp sprawdzany podwójnie.** Trigger na `auth.users` nie tworzy konta spoza domeny, a proxy i callback wylogowują sesję spoza `ALLOWED_EMAIL_DOMAIN`.
+- **No-show wygasa po 30 min.** Status `expired` (odróżniony od `cancelled`, do statystyk). Usuwa główną przyczynę braku aut z analizy: rezerwacje na cały dzień „na wszelki wypadek”.
+- **Przepustka dla portiera.** Pełnoekranowy ekran w telefonie: zielony (wydaj kluczyk), pomarańczowy (za wcześnie), czerwony (wygasła). Bez trzeciej roli w systemie.
 - **Godziny wydawania aut.** Wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw), wymuszone triggerem. Serwis bez ograniczeń.
 - **Testy na prawdziwym Postgresie.** PGlite uruchamia te same migracje co produkcja, bez Dockera, także w GitHub Actions przy każdym pushu.
 
@@ -145,12 +148,14 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 | Domena wpisana w SQL | Domena z ENV (`ALLOWED_EMAIL_DOMAIN`) + `set_allowed_email_domain()` | Wymaganie 1: domena w zmiennej środowiskowej |
 | Licznik auta jawny dla wszystkich | Kolumny publiczne + `vehicle_odometers()` | Wymaganie 5: liczniki tylko swoje |
 | Brak reguły godzin | Trigger pn–pt 8:00–18:00 | Treść zadania: auta dostępne w dni robocze 8–18. Ogranicza blokady „na wszelki wypadek” po godzinach |
+| No-show: admin anuluje ręcznie | Automatyczne wygasanie po 30 min (migracja 0009) | Ręczne zwalnianie nie skaluje się i nie usuwa przyczyny; reguła w bazie działa zawsze |
 | Jawne uprawnienia tabel nie były potrzebne | Migracja 0005 z GRANT | Nowy projekt Supabase nie nadał ich domyślnie (błąd 403 na `profiles`) |
 
 ## Znane ograniczenia
 
 - Brak listy oczekujących z powiadomieniem i historii zmian rezerwacji (mile widziane, poza MVP).
-- No-show nie jest zamykany automatycznie: admin anuluje ręcznie.
+- Wygasanie no-show działa bez crona: przy nowej rezerwacji (trigger) i przy odczycie w aplikacji. Do statystyk w czasie rzeczywistym można dodać `pg_cron` co 5 min.
+- Przepustka dla portiera to kontrola wzrokowa; nie zastępuje skrytki na kluczyki.
 - Godziny pracy w UI liczone w strefie przeglądarki. Rozstrzyga baza (Europe/Warsaw).
 - Rezerwacja pt → pn jest dozwolona (początek i koniec w dni robocze), więc auto może być poza firmą w weekend.
 - Raport rozlicza przejazd w miesiącu faktycznego zwrotu.

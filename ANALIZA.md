@@ -66,12 +66,13 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 6 | Auto w serwisie | Wpis `maintenance`; kolidujące wyjazdy anulować z powodem |
 | 7 | Admin anuluje cudzą | Status `cancelled`, kto/kiedy/dlaczego |
 | 8 | Licznik cofnięty | Odrzucone w bazie; formularz podpowiada ostatni stan |
-| 9 | No-show | Po 30 min oznaczenie; admin zwalnia jednym kliknięciem |
+| 9 | No-show | Bez odbioru 30 min po starcie rezerwacja wygasa (`expired`), auto wraca do puli; odbiór i przedłużenie po czasie odrzucone w bazie |
 | 10 | Konto spoza domeny | Odrzucone wg `ALLOWED_EMAIL_DOMAIN` |
 | 11 | Odczyt cudzych przebiegów | Tylko własne `trip_logs` (+ admin) |
 | 12 | Zwrot na przełomie miesiąca | Rozliczenie wg `actual_end`, bez dublowania km |
 | 13 | Rezerwacja poza 8:00–18:00 lub w weekend | Odrzucona w bazie (trigger); serwis admina bez ograniczeń |
 | 14 | Przedłużenie, gdy następna osoba już zarezerwowała | Odrzucone (`EXCLUDE`), czytelny komunikat w aplikacji |
+| 15 | Kluczyk bez rezerwacji | Portier wydaje kluczyk tylko po zielonej przepustce w telefonie (od 15 min przed startem); żywy zegar utrudnia pokazanie zrzutu ekranu |
 
 ## 5. Model danych
 
@@ -92,13 +93,14 @@ Kluczowe ograniczenia:
 - Trigger: wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw).
 - Trigger na `auth.users`: konto spoza dozwolonej domeny nie powstaje.
 - RLS: zajętość aut widzą wszyscy, liczniki i przebiegi tylko własne, admin wszystko.
-- CHECK: role, statusy, `planned_end > planned_start`.
+- CHECK: role, statusy (`booked`, `in_progress`, `completed`, `cancelled`, `expired`), `planned_end > planned_start`.
+- No-show: `expire_no_shows()` oznacza nieodebrane rezerwacje jako `expired` przed każdym INSERT (trigger) i przy odczycie w aplikacji; `pickup_vehicle`/`extend_reservation` odrzucają rezerwację po 30 min.
 
 ## 6. Zakres MVP
 
-**Budujemy:** logowanie Google (domena), rezerwacja <30 s (także kilkudniowa), wydanie/zwrot z walidacją licznika, panel admina + CSV, migracje, testy CI.
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s (także kilkudniowa), przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina + CSV, migracje, testy CI.
 
-**Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, automatyczny no-show (#9 — na razie admin anuluje ręcznie). Lista oczekujących i historia zmian rezerwacji: po MVP.
+**Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki. Lista oczekujących i historia zmian rezerwacji: po MVP.
 
 ## 7. Metryki po miesiącu
 

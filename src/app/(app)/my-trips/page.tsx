@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/auth-context";
-import { cancelReservation, fetchMyReservations } from "@/lib/api";
+import { cancelReservation, expireNoShows, fetchMyReservations } from "@/lib/api";
 import type { ReservationWithMeta } from "@/types";
 
 export default function MyTripsPage() {
@@ -26,6 +26,7 @@ export default function MyTripsPage() {
     if (!user) return;
     startTransition(() => setLoading(true));
     try {
+      await expireNoShows();
       const list = await fetchMyReservations(user.id);
       startTransition(() => {
         setItems(list);
@@ -54,7 +55,10 @@ export default function MyTripsPage() {
   const past = useMemo(
     () =>
       items.filter(
-        (r) => r.status === "completed" || r.status === "cancelled",
+        (r) =>
+          r.status === "completed" ||
+          r.status === "cancelled" ||
+          r.status === "expired",
       ),
     [items],
   );

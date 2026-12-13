@@ -129,6 +129,10 @@ export type Database = {
     Views: Record<never, never>;
     Functions: {
       is_admin: { Args: Record<never, never>; Returns: boolean };
+      expire_no_shows: {
+        Args: Record<never, never>;
+        Returns: number;
+      };
       vehicle_odometers: {
         Args: Record<never, never>;
         Returns: { vehicle_id: string; current_odometer_km: number }[];

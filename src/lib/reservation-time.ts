@@ -62,3 +62,28 @@ export function applyDurationPreset(
   const end = addHours(start, hours);
   return (end > dayEnd ? dayEnd : end).toISOString();
 }
+
+// Przepustka dla portiera: od 15 min przed startem; rezerwacja bez odbioru
+// wygasa 30 min po starcie.
+export const PASS_EARLY_MIN = 15;
+export const NO_SHOW_GRACE_MIN = 30;
+
+export type PassState =
+  | { kind: "too_early"; from: Date }
+  | { kind: "valid" }
+  | { kind: "expired" };
+
+export function passState(
+  r: { status: string; planned_start: string; effective_end: string },
+  now: Date,
+): PassState {
+  const start = new Date(r.planned_start).getTime();
+  const end = new Date(r.effective_end).getTime();
+  const t = now.getTime();
+  if (r.status === "in_progress") return t <= end ? { kind: "valid" } : { kind: "expired" };
+  if (r.status !== "booked") return { kind: "expired" };
+  const from = start - PASS_EARLY_MIN * 60_000;
+  if (t < from) return { kind: "too_early", from: new Date(from) };
+  if (t > start + NO_SHOW_GRACE_MIN * 60_000 || t > end) return { kind: "expired" };
+  return { kind: "valid" };
+}
