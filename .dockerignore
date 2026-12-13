@@ -1,0 +1,12 @@
+# Obraz budujemy ze źródeł — bez lokalnych zależności, buildów i sekretów.
+node_modules
+.next
+out
+.turbo
+.git
+.env*
+!.env.example
+supabase/.temp
+supabase/.branches
+tests
+*.log

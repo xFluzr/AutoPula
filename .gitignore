@@ -33,3 +33,7 @@ node_modules/
 .next/
 out/
 .turbo/
+
+# Supabase CLI — stan lokalny
+supabase/.temp/
+supabase/.branches/

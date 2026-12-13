@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { useAuth } from "@/contexts/auth-context";
 import { DOMAIN_ERROR } from "@/lib/auth-domain";
+import { DEV_ACCOUNTS, DEV_PASSWORD, isDevLoginEnabled } from "@/lib/dev-login";
 import { safeNextPath } from "@/lib/safe-redirect";
 
 function GoogleIcon({ className }: { className?: string }) {
@@ -29,7 +30,7 @@ function GoogleIcon({ className }: { className?: string }) {
 }
 
 export function LoginForm() {
-  const { user, loading, error, allowedDomainsLabel, loginWithGoogle } = useAuth();
+  const { user, loading, error, allowedDomainsLabel, loginWithGoogle, loginWithPassword } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const [busy, setBusy] = useState(false);
@@ -51,6 +52,17 @@ export function LoginForm() {
     }
   }
 
+  async function handleDevLogin(email: string) {
+    setBusy(true);
+    const result = await loginWithPassword(email, DEV_PASSWORD);
+    if (!result.ok) {
+      setBusy(false);
+      toast.error(result.error);
+    }
+    // Sukces: onAuthStateChange ustawi użytkownika, a efekt wyżej przekieruje.
+  }
+
+  const devLogin = isDevLoginEnabled();
   const message = error ?? describeCallbackError(callbackError, allowedDomainsLabel);
 
   return (
@@ -88,6 +100,28 @@ export function LoginForm() {
             <GoogleIcon className="size-4 opacity-80" />
             {busy ? "Przekierowuję do Google…" : "Zaloguj przez Google"}
           </Button>
+
+          {devLogin ? (
+            <div className="space-y-2 rounded-xl border border-dashed border-amber-300 bg-amber-50 p-3">
+              <p className="text-xs font-semibold text-amber-900">
+                Środowisko lokalne — zaloguj się jako:
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {DEV_ACCOUNTS.map((a) => (
+                  <Button
+                    key={a.email}
+                    variant="outline"
+                    className="h-auto flex-col items-start gap-0 rounded-lg bg-white px-3 py-2 text-left"
+                    disabled={busy || loading}
+                    onClick={() => void handleDevLogin(a.email)}
+                  >
+                    <span className="text-sm font-semibold">{a.name}</span>
+                    <span className="text-[11px] font-normal text-zinc-500">{a.role}</span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </CardContent>
         <CardFooter>
           <p className="w-full text-center text-xs leading-relaxed text-zinc-500">
