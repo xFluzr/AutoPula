@@ -25,7 +25,7 @@ src/                     aplikacja Next.js
   lib/api.ts             zapytania i wywołania RPC
   components/admin/      raport, rezerwacje + harmonogram, flota/serwis, użytkownicy
 supabase/
-  migrations/            schemat bazy od zera, 0001 → 0015 (idempotentne)
+  migrations/            schemat bazy od zera, 0001 → 0016 (idempotentne)
   seed.sql               dane przykładowe: 3 auta, tydzień z analizy, prośby z czatu
   demo/produkcja.sql     dane demo dla produkcji (ręcznie, SQL Editor)
   local/dev.sql          tylko lokalnie: hasła kont testowych i scenariusze
@@ -84,7 +84,7 @@ npm test
 
 ## Własny projekt Supabase (jak produkcja)
 
-1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0015), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0016), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
 2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
    ```sql
    SELECT public.set_allowed_email_domain('jakubjaszcz.pl');
@@ -109,7 +109,7 @@ Dla własnego projektu wartości są w `.env.local` (lokalny Docker pisze własn
 Reguła dostępu jest sprawdzana w trzech miejscach:
 1. `/auth/callback` po wymianie kodu: adres spoza domeny → `signOut()` i `/login?error=unauthorized_domain`.
 2. `src/proxy.ts` (w Next.js 16 zastępuje `middleware.ts`) przy każdym żądaniu: brak sesji → `/login`, sesja nieuprawnionego adresu → wylogowanie i ten sam komunikat.
-3. Baza: trigger `on_auth_user_created` nie założy konta spoza `allowed_email_domains`.
+3. Baza: trigger `on_auth_user_created` nie założy konta spoza `allowed_email_domains`, a kontom już istniejącym zmiana listy domen nakłada blokadę Supabase Auth i kasuje sesje (migracja 0016). Działa to także przy wołaniu API Supabase z pominięciem aplikacji.
 
 ## Wdrożenie (GitHub → Supabase + Vercel)
 
@@ -165,11 +165,11 @@ Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase
 
 ## Dostęp dla rekrutacji
 
-Dostęp mają wyłącznie konta Google z domeny `jakubjaszcz.pl` (`ALLOWED_EMAIL_DOMAIN`); konto spoza niej nie zostanie założone, a już istniejące jest wylogowywane przy każdym żądaniu.
+Dostęp mają wyłącznie konta Google z domeny `jakubjaszcz.pl` (`ALLOWED_EMAIL_DOMAIN`); konto spoza niej nie zostanie założone, a już istniejące baza blokuje (nie zaloguje się ani nie odświeży sesji) i aplikacja wylogowuje.
 
 Konta testowe (Google Workspace, hasła przekazane osobno): `pracownik1@jakubjaszcz.pl` i `pracownik2@jakubjaszcz.pl`, oba z rolą administratora (kolejne osoby z domeny awansuje się w Administracja → Użytkownicy). Administrator ma też widok pracownika (Start, Moje przejazdy), więc jednym kontem sprawdzisz rezerwację, a drugim listę oczekujących i powiadomienia.
 
-Zmiana domeny nie usuwa kont: rezerwacje, przejazdy i raporty zostają, a konta spoza domeny po prostu tracą dostęp.
+Zmiana domeny nie usuwa kont: rezerwacje, przejazdy i raporty zostają, a konta spoza domeny tracą dostęp (w zakładce Użytkownicy oznaczone „poza domeną”). Gdy domena wróci na listę, blokada zdejmuje się sama.
 
 ## Role
 
@@ -183,7 +183,7 @@ Zmiana domeny nie usuwa kont: rezerwacje, przejazdy i raporty zostają, a konta 
 - **Licznik nie cofa się.** Trigger przy wydaniu sprawdza stan względem poprzedniego zwrotu (z `SELECT … FOR UPDATE` przeciw wyścigom), CHECK pilnuje, by zwrot ≥ wydanie, a drugi trigger blokuje ręczne cofnięcie licznika auta.
 - **Wydanie i zwrot przez funkcje RPC** (`SECURITY DEFINER`, sprawdzają `auth.uid()` i rolę), a nie przez bezpośredni `UPDATE` z klienta.
 - **Prywatność liczników.** Tabela `vehicles` jest czytelna tylko w kolumnach publicznych. Stan licznika zwraca `vehicle_odometers()`: adminowi wszystkie, pracownikowi tylko auta, które ma zarezerwowane.
-- **Dostęp sprawdzany podwójnie.** Trigger na `auth.users` nie tworzy konta spoza domeny, a proxy i callback wylogowują sesję spoza `ALLOWED_EMAIL_DOMAIN`.
+- **Domena wymuszana w bazie, nie tylko w aplikacji** (migracja 0016). Trigger na `auth.users` nie tworzy konta spoza domeny. Każda zmiana listy domen (Deploy, skrypt demo) i zmiana adresu konta nakłada kontom spoza listy blokadę Supabase Auth (`banned_until`) i kasuje ich sesje, więc nie odświeżą tokenu nawet z pominięciem aplikacji; `is_admin()` wymaga domeny, więc uprawnienia admina znikają od razu. Gdy domena wraca, blokada zdejmuje się sama (ręczny ban z panelu Supabase zostaje). Dodatkowo proxy i callback wylogowują sesję spoza `ALLOWED_EMAIL_DOMAIN`.
 - **No-show wygasa po 30 min.** Status `expired` (odróżniony od `cancelled`, do statystyk). Usuwa główną przyczynę braku aut z analizy: rezerwacje na cały dzień „na wszelki wypadek”.
 - **Rezerwacja o dowolnej porze, termin 8–18.** Formularz: cel → dzień → godzina → na ile → wolne auto (zajętość liczona dla wybranego przedziału). Odbiór najwcześniej 15 min przed startem (migracja 0010), żeby rezerwacja na jutro nie pozwalała zabrać auta dziś.
 - **Widok pracownika jak aplikacja mobilna.** Pracownik ma jeden prosty ekran. RWD: telefon (<768 px) jak aplikacja z dolną nawigacją; od 768 px zwykła strona z nawigacją w górnym pasku; od 1024 px dwie kolumny (wyszukiwarka i rezerwacja obok ostatnich celów). Na ekranie: „Dokąd jedziesz?”, ostatnie cele jednym dotknięciem, a gdy ma rezerwację — karta z jedną główną akcją (przepustka / zwrot). Zakładka „Przejazdy” to lista jak historia kursów. Lista floty, harmonogram i statystyki zostają w widoku admina: pracownikowi nie są potrzebne do zarezerwowania auta.
@@ -217,6 +217,7 @@ Zmiana domeny nie usuwa kont: rezerwacje, przejazdy i raporty zostają, a konta 
 - Wygasanie no-show działa bez crona: przy nowej rezerwacji (trigger) i przy odczycie w aplikacji. Do statystyk w czasie rzeczywistym można dodać `pg_cron` co 5 min.
 - Przepustka dla portiera to kontrola wzrokowa; nie zastępuje skrytki na kluczyki.
 - Godziny pracy w UI liczone w strefie przeglądarki. Rozstrzyga baza (Europe/Warsaw).
+- Pracownik spoza domeny z ważnym tokenem dostępu (do 1 h od ostatniego odświeżenia) może do jego wygaśnięcia czytać przez API własne dane; nowego tokenu już nie dostanie, a uprawnienia admina traci od razu.
 - Rezerwacja pt → pn jest dozwolona (początek i koniec w dni robocze), więc auto może być poza firmą w weekend.
 - Raport rozlicza przejazd w okresie (tydzień / miesiąc / rok) faktycznego zwrotu. Dni robocze to poniedziałek–piątek, bez świąt.
 

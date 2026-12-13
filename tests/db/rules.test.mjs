@@ -1011,3 +1011,65 @@ describe("13. Role administratora", () => {
     );
   });
 });
+
+describe("14. Domena wymuszana w bazie dla istniejących kont", () => {
+  const state = async (id) =>
+    (
+      await db.query(
+        `SELECT u.banned_until IS NOT NULL AS banned,
+                (SELECT count(*)::int FROM auth.sessions s WHERE s.user_id = u.id) AS sessions,
+                (SELECT count(*)::int FROM auth.refresh_tokens t WHERE t.user_id = u.id::text) AS tokens
+           FROM auth.users u WHERE u.id = $1`,
+        [id],
+      )
+    ).rows[0];
+  const login = async (id) => {
+    const sid = (await db.query("SELECT gen_random_uuid() AS id")).rows[0].id;
+    await db.query("INSERT INTO auth.sessions (id, user_id) VALUES ($1, $2)", [sid, id]);
+    await db.query("INSERT INTO auth.refresh_tokens (token, user_id, session_id) VALUES ('t', $1, $2)", [id, sid]);
+  };
+
+  test("zmiana domeny blokuje konta spoza niej i kasuje ich sesje; powrót domeny zdejmuje blokadę", async () => {
+    await login(ANNA);
+    assert.deepEqual(await state(ANNA), { banned: false, sessions: 1, tokens: 1 });
+
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
+    assert.deepEqual(await state(ANNA), { banned: true, sessions: 0, tokens: 0 });
+    // Dane zostają.
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM profiles WHERE id = $1", [ANNA])).rows[0].n, 1);
+
+    await db.query("SELECT set_allowed_email_domain('firma.pl,jakubjaszcz.pl')");
+    assert.deepEqual(await state(ANNA), { banned: false, sessions: 0, tokens: 0 });
+  });
+
+  test("blokada nałożona ręcznie (panel Supabase) zostaje po powrocie domeny", async () => {
+    await db.query("UPDATE auth.users SET banned_until = '2030-01-01' WHERE id = $1", [PIOTR]);
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
+    await db.query("SELECT set_allowed_email_domain('firma.pl')");
+    assert.equal((await state(PIOTR)).banned, true);
+    assert.equal((await state(ANNA)).banned, false);
+  });
+
+  test("admin spoza domeny traci uprawnienia od razu (bez czekania na wygaśnięcie tokenu)", async () => {
+    assert.equal((await as(db, ADMIN, "SELECT is_admin() AS a")).rows[0].a, true);
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
+    assert.equal((await as(db, ADMIN, "SELECT is_admin() AS a")).rows[0].a, false);
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT fleet_report('week', '2026-11-16')")), "42501");
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA])), "42501");
+  });
+
+  test("przeniesienie konta na dozwoloną domenę zdejmuje blokadę; admin tylko z domeny", async () => {
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
+    assert.equal((await state(ANNA)).banned, true);
+    await db.query("UPDATE auth.users SET email = 'anna@jakubjaszcz.pl' WHERE id = $1", [ANNA]);
+    await db.query("UPDATE profiles SET email = 'anna@jakubjaszcz.pl' WHERE id = $1", [ANNA]);
+    assert.equal((await state(ANNA)).banned, false);
+
+    // Admin z domeny nie nada roli kontu spoza niej.
+    await db.query("UPDATE auth.users SET email = 'szef@jakubjaszcz.pl' WHERE id = $1", [ADMIN]);
+    await db.query("UPDATE profiles SET email = 'szef@jakubjaszcz.pl' WHERE id = $1", [ADMIN]);
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [PIOTR])), "23514");
+    await as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA]);
+    assert.equal((await db.query("SELECT role FROM profiles WHERE id = $1", [ANNA])).rows[0].role, "admin");
+  });
+});
