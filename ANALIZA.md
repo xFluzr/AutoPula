@@ -59,7 +59,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | # | Sytuacja | Zachowanie |
 |---|----------|------------|
 | 1 | Wcześniejszy zwrot | `actual_end` skraca blokadę, slot wolny od razu |
-| 2 | Spóźnienie, ktoś czeka | Zapis zwrotu bez blokady, ostrzeżenie dla następnej osoby i admina |
+| 2 | Spóźnienie, ktoś czeka | Zwrot zapisuje się bez blokady (zakończona rezerwacja nie koliduje z następną); spóźniony widzi na karcie „Spóźniony zwrot” i godzinę planowanego zwrotu |
 | 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
 | 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
 | 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg okresu zakończenia |
@@ -91,6 +91,9 @@ SQL: `supabase/migrations/` (odtwarza bazę od zera, migracje idempotentne).
 | `reservations` | `vehicle_id`, `user_id`, `type` (`trip`/`maintenance`), `status`, `planned_start/end`, `actual_start/end`, `effective_end` = `COALESCE(actual_end, planned_end)`, `cancelled_by`, `cancel_reason` |
 | `trip_logs` | `reservation_id`, `user_id`, `vehicle_id`, `odometer_start_km`, `odometer_end_km`, `distance_km` (wyliczany) |
 | `allowed_email_domains` | dozwolona domena (z `ALLOWED_EMAIL_DOMAIN`) |
+| `reservation_events` | historia zmian: `reservation_id`, `action`, `actor_id`, `actor_role`, `details` (stare/nowe wartości) |
+| `waitlist` | `user_id`, `vehicle_id` (opcjonalnie), termin, `status` (`waiting`/`booked`/`cancelled`/`expired`) |
+| `notifications` | `user_id`, `title`, `body`, `read_at` |
 
 Kluczowe ograniczenia:
 
@@ -102,12 +105,15 @@ Kluczowe ograniczenia:
 - CHECK: role, statusy (`booked`, `in_progress`, `completed`, `cancelled`, `expired`), `planned_end > planned_start`.
 - No-show: `expire_no_shows()` oznacza nieodebrane rezerwacje jako `expired` przed każdym INSERT (trigger) i przy odczycie w aplikacji; `pickup_vehicle`/`extend_reservation` odrzucają rezerwację po 30 min.
 - Serwis: `maintenance_cancels_trips()` (trigger BEFORE INSERT/UPDATE) anuluje kolidujące wyjazdy `booked`, a przy wyjeździe `in_progress` odrzuca serwis.
+- Zmiana terminu: `reschedule_reservation()` tylko dla właściciela lub admina i tylko przed odbiorem; kolizje i godziny pilnują te same reguły co przy rezerwacji.
+- Historia i lista oczekujących: triggery zapisują każdą zmianę rezerwacji i powiadamiają czekających, gdy auto się zwolni.
+- Konta spoza domeny (także istniejące po zmianie domeny) są blokowane w Supabase Auth.
 
 ## 6. Zakres MVP
 
-**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → wolne auto; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina (zwalnianie auta kliknięciem w harmonogram, nadawanie ról), historia zmian rezerwacji, lista oczekujących z powiadomieniem w aplikacji, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → wolne auto; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina (zwalnianie auta kliknięciem w harmonogram, nadawanie ról), historia zmian rezerwacji, lista oczekujących z powiadomieniem w aplikacji, raport per pracownik (km, cele, auta) + CSV dla Excela, zmiana terminu przed odbiorem, pasek wolnych godzin w formularzu, migracje, testy CI.
 
-**Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki.
+**Nie budujemy:** powiadomienia e-mail/push (tylko w aplikacji), GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki.
 
 ## 7. Metryki po miesiącu
 

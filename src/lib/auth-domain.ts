@@ -1,11 +1,11 @@
 // Dostęp mają konta Google z domen w ALLOWED_EMAIL_DOMAIN — jedna domena albo lista
-// po przecinku (np. "cepixel.com,gmail.com"). Pierwsza to domena firmy pokazywana w UI.
+// po przecinku (np. "firma.pl,oddzial.firma.pl"). Pierwsza to domena firmy pokazywana w UI.
 // Każdy z dozwolonej domeny jest rejestrowany automatycznie przy pierwszym logowaniu Google.
 // Serwer (proxy, /auth/callback) czyta ALLOWED_EMAIL_DOMAIN; UI dostaje ją przy buildzie (next.config.ts).
 // Baza ma własną kopię reguły (allowed_email_domains, synchronizowana przy deployu).
 
 /** Domyślna domena firmy, gdy zmienna nie jest ustawiona. */
-const DEFAULT_DOMAINS = ["cepixel.com"];
+const DEFAULT_DOMAINS = ["firma.pl"];
 
 function parseDomains(value: string | undefined): string[] | null {
   const domains = (value ?? "")
@@ -20,7 +20,7 @@ export function getAllowedEmailDomains(): string[] {
   return parseDomains(process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN) ?? DEFAULT_DOMAINS;
 }
 
-/** Np. "@cepixel.com" albo "@cepixel.com lub @gmail.com". */
+/** Np. "@firma.pl" albo "@firma.pl lub @oddzial.firma.pl". */
 export function formatAllowedDomains(domains: readonly string[]): string {
   return domains.map((d) => `@${d}`).join(" lub ");
 }
