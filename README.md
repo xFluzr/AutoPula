@@ -111,6 +111,7 @@ Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase
 ## Dane przykładowe (`supabase/seed.sql`)
 
 - 3 auta z analizy i 12 wyjazdów z tygodnia 16–20.11.2026 (zakończone, z licznikami), więc raport za listopad 2026 pokazuje dane z analizy.
+- 4 prośby z czatu z 17 i 19.11, których nikt nie obsłużył (Marek W., Anna K., Piotr M., Kasia L.): wpisy listy oczekujących ze statusem „wygasła”. Odpowiadają KPI z analizy „nieobsłużone wyjazdy 4 / tydzień”.
 - Konta demo `@firma.pl`: Anna K., Piotr M., Marek W., Tomasz R., Ewa S., Kasia L. oraz `admin@firma.pl` (admin). Służą tylko jako historia rezerwacji: nie mają hasła ani tożsamości Google, nikt się na nie nie loguje. Celowo są na domenie spoza `ALLOWED_EMAIL_DOMAIN`: gdyby leżały na domenie firmy, prawdziwa osoba o tym samym adresie po zalogowaniu przez Google mogłaby przejąć konto demo (Supabase łączy tożsamości po adresie e-mail), łącznie z rolą admina.
 - Zaplanowany tydzień 14–18.12.2026 w tym samym układzie co listopad (12 rezerwacji `booked`, w tym całodniowe „na wszelki wypadek”). Konta demo nikt nie odbiera, więc 30 min po starcie każda rezerwacja wygasa i auto wraca do puli: tak widać regułę no-show w działaniu.
 - Seed jest idempotentny; historia nie jest dodawana do bazy, w której auta mają już inny stan licznika.

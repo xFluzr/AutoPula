@@ -8,7 +8,8 @@
 --    Prefiks jest celowy: Supabase łączy konta po adresie e-mail, więc demo na adresie
 --    prawdziwej osoby oddałoby jej to konto przy logowaniu przez Google. Z tego samego
 --    powodu żadne konto demo nie jest adminem. Konta nie mają hasła ani tożsamości Google.
--- 3. Listopad 16–20.11.2026: 12 wyjazdów z arkusza z zadania (ANALIZA.md), z licznikami.
+-- 3. Listopad 16–20.11.2026: 12 wyjazdów z arkusza z zadania (ANALIZA.md), z licznikami,
+--    oraz 4 nieobsłużone prośby z czatu (17 i 19.11) jako wygasłe wpisy listy oczekujących.
 -- 4. Grudzień, dwa tygodnie do testowania wszystkich funkcji:
 --    7–11.12 (przeszły): zakończone wyjazdy, spóźniony zwrot, wyjazd kilkudniowy,
 --      anulowanie z powodem, no-show (wygasła), serwis — raport za grudzień ma dane.
@@ -171,6 +172,25 @@ ON CONFLICT (reservation_id) DO NOTHING;
 
 ALTER TABLE public.trip_logs ENABLE TRIGGER trg_trip_logs_odometer_start;
 
+-- Prośby z czatu 17 i 19.11 (z zadania): nikt ich nie obsłużył, bo w arkuszu wszystkie auta
+-- były zajęte. Lista oczekujących ze statusem 'expired' (termin minął bez rezerwacji).
+-- Według analizy każdą dało się obsłużyć dzięki wcześniejszym zwrotom.
+INSERT INTO public.waitlist (id, user_id, vehicle_id, wanted_start, wanted_end, purpose, status, created_at)
+SELECT ('dddddddd-0000-0000-0002-' || lpad(c.n::text, 12, '0'))::uuid,
+       u.id, NULL,
+       (c.wanted_start || ' Europe/Warsaw')::timestamptz,
+       (c.wanted_end   || ' Europe/Warsaw')::timestamptz,
+       c.purpose, 'expired',
+       (c.asked_at     || ' Europe/Warsaw')::timestamptz
+  FROM (VALUES
+    (1, 4, '2026-11-17 13:00', '2026-11-17 16:00', 'Magazyn Krosno',     '2026-11-17 09:00'),
+    (2, 1, '2026-11-17 14:00', '2026-11-17 17:00', 'Klient w Rzeszowie', '2026-11-17 09:00'),
+    (3, 2, '2026-11-19 11:00', '2026-11-19 17:00', 'Oddział firmy',      '2026-11-19 09:00'),
+    (4, 7, '2026-11-19 13:00', '2026-11-19 15:00', 'Klient w Rzeszowie', '2026-11-19 09:00')
+  ) AS c(n, user_n, wanted_start, wanted_end, purpose, asked_at)
+  JOIN demo_users u ON u.n = c.user_n
+ON CONFLICT (id) DO NOTHING;
+
 -- 5. Liczniki aut: co najmniej stan po ostatnim przejeździe demo (nigdy w dół).
 UPDATE public.vehicles v
    SET current_odometer_km = m.km
@@ -190,4 +210,6 @@ SELECT (SELECT count(*) FROM public.profiles WHERE email LIKE '%@firma.pl')     
        (SELECT sum(distance_km) FROM public.trip_logs t
           JOIN public.reservations r ON r.id = t.reservation_id
          WHERE r.actual_end >= '2026-11-01' AND r.actual_end < '2026-12-01')        AS km_listopad,
+       (SELECT count(*) FROM public.waitlist
+         WHERE id::text LIKE 'dddddddd-0000-0000-0002-%')                           AS prosby_z_czatu,
        (SELECT array_agg(current_odometer_km ORDER BY id) FROM public.vehicles)     AS liczniki_aut;

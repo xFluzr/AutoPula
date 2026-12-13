@@ -308,13 +308,24 @@ describe("Seed: konta demo i historia tygodnia 16–20.11", () => {
     assert.deepEqual(rows[0], { n: 12, booked: 12, hours: 96 });
   });
 
+  test("4 nieobsłużone prośby z czatu (17 i 19.11) jako wygasła lista oczekujących, 14 h popytu", async () => {
+    const hdb = await createTestDb({ history: true });
+    const { rows } = await hdb.query(`
+      SELECT count(*)::int AS n,
+             count(*) FILTER (WHERE status = 'expired' AND reservation_id IS NULL)::int AS unserved,
+             sum(extract(epoch FROM wanted_end - wanted_start) / 3600)::int AS hours
+        FROM waitlist`);
+    // ANALIZA.md: nieobsłużony popyt z czatu = wt 3 h + 3 h, czw 6 h + 2 h.
+    assert.deepEqual(rows[0], { n: 4, unserved: 4, hours: 14 });
+  });
+
   test("ponowny seed nie dubluje kont ani historii", async () => {
     const hdb = await createTestDb({ history: true });
     await applyMigrations(hdb);
     const { rows } = await hdb.query(
-      "SELECT (SELECT count(*) FROM auth.users)::int AS users, (SELECT count(*) FROM reservations)::int AS res, (SELECT count(*) FROM allowed_email_domains WHERE domain = 'firma.pl')::int AS dom",
+      "SELECT (SELECT count(*) FROM auth.users)::int AS users, (SELECT count(*) FROM reservations)::int AS res, (SELECT count(*) FROM waitlist)::int AS wait, (SELECT count(*) FROM allowed_email_domains WHERE domain = 'firma.pl')::int AS dom",
     );
-    assert.deepEqual(rows[0], { users: 7, res: 24, dom: 1 });
+    assert.deepEqual(rows[0], { users: 7, res: 24, wait: 4, dom: 1 });
   });
 });
 
@@ -574,6 +585,14 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
         WHERE r.actual_end >= '2026-11-01' AND r.actual_end < '2026-12-01'`,
     );
     assert.deepEqual(nov, { n: 12, km: 1521 });
+
+    // Prośby z czatu: 4 wygasłe wpisy listy oczekujących na kontach demo.
+    const asks = await one(
+      `SELECT count(*)::int AS n, count(*) FILTER (WHERE p.email LIKE 'demo.%')::int AS demo
+         FROM waitlist w JOIN profiles p ON p.id = w.user_id
+        WHERE w.status = 'expired' AND w.wanted_start < '2026-12-01'`,
+    );
+    assert.deepEqual(asks, { n: 4, demo: 4 });
 
     // Grudzień: wszystkie stany do przetestowania.
     const dec = (

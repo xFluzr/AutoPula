@@ -164,3 +164,26 @@ BEGIN
   ) AS p(n, vehicle_id, user_n, planned_start, planned_end, purpose);
 END;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 5. Prośby z czatu 17 i 19.11 (z zadania): nikt ich nie obsłużył, bo w arkuszu
+--    wszystkie auta były zajęte. Zapisane jako lista oczekujących ze statusem 'expired'
+--    (termin minął bez rezerwacji). Według analizy każdą dało się obsłużyć: Octavia
+--    wolna 17.11 od 11:45 i 19.11 od 10:30, Corolla 17.11 od 13:00, Transporter 19.11
+--    od 12:15 — dziś aplikacja wysłałaby powiadomienie przy wcześniejszym zwrocie.
+-- ---------------------------------------------------------------------------
+INSERT INTO public.waitlist (id, user_id, vehicle_id, wanted_start, wanted_end, purpose, status, created_at)
+SELECT ('dddddddd-0000-0000-0002-' || lpad(c.n::text, 12, '0'))::uuid,
+       ('11111111-0000-0000-0000-' || lpad(c.user_n::text, 12, '0'))::uuid,
+       NULL,
+       (c.wanted_start || ' Europe/Warsaw')::timestamptz,
+       (c.wanted_end   || ' Europe/Warsaw')::timestamptz,
+       c.purpose, 'expired',
+       (c.asked_at     || ' Europe/Warsaw')::timestamptz
+  FROM (VALUES
+    (1, 4, '2026-11-17 13:00', '2026-11-17 16:00', 'Magazyn Krosno',     '2026-11-17 09:00'),
+    (2, 1, '2026-11-17 14:00', '2026-11-17 17:00', 'Klient w Rzeszowie', '2026-11-17 09:00'),
+    (3, 2, '2026-11-19 11:00', '2026-11-19 17:00', 'Oddział firmy',      '2026-11-19 09:00'),
+    (4, 7, '2026-11-19 13:00', '2026-11-19 15:00', 'Klient w Rzeszowie', '2026-11-19 09:00')
+  ) AS c(n, user_n, wanted_start, wanted_end, purpose, asked_at)
+ON CONFLICT (id) DO NOTHING;
