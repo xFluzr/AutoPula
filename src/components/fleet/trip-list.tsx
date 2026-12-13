@@ -32,10 +32,12 @@ export function TripList({ list, loading, empty, onCancel }: Props) {
     );
   }
   if (list.length === 0) {
-    return empty ? <p className="py-8 text-center text-sm text-zinc-500">{empty}</p> : null;
+    return empty ? (
+      <p className="py-8 text-center text-sm text-zinc-500 md:rounded-2xl md:bg-white md:ring-1 md:ring-zinc-200">{empty}</p>
+    ) : null;
   }
   return (
-    <ul className="-mx-4 divide-y divide-zinc-100">
+    <ul className="-mx-4 divide-y divide-zinc-100 md:mx-0 md:overflow-hidden md:rounded-2xl md:bg-white md:shadow-sm md:ring-1 md:ring-zinc-200">
       {list.map((r) => {
         const status = RESERVATION_STATUS[r.status];
         const km = r.trip_log?.distance_km;
