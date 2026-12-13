@@ -19,7 +19,7 @@ type AuthContextValue = {
   loading: boolean;
   /** Błąd konfiguracji lub odczytu profilu — do pokazania na ekranie logowania. */
   error: string | null;
-  /** Np. "@cepixel.com lub @gmail.com" — do komunikatów. */
+  /** Np. "@firma.pl lub @oddzial.firma.pl" — do komunikatów. */
   allowedDomainsLabel: string;
   loginWithGoogle: (next: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** Tylko lokalne środowisko testowe (konta demo z hasłem, patrz supabase/local/dev.sql). */

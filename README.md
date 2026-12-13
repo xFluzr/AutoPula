@@ -1,31 +1,49 @@
 # AutoPula
 
-System rezerwacji aut służbowych. Next.js 16 + Supabase (PostgreSQL z RLS), wdrożony na Vercel.
+System rezerwacji aut służbowych: trzy auta, kilkanaście osób, rezerwacja z telefonu w 30 sekund. Next.js 16 (App Router, TypeScript) i Supabase (Auth z Google, PostgreSQL z RLS), wdrożony na Vercel.
 
 - **Aplikacja:** https://auto-pula.vercel.app
+- **Repozytorium:** https://github.com/xFluzr/AutoPula
 - **Analiza (część 1):** [ANALIZA.md](./ANALIZA.md)
 
-## Logowanie (produkcja)
+## Dostęp do aplikacji
 
-Logowanie przez Google, tylko konta `@jakubjaszcz.pl`.
+Logowanie kontem Google, tylko adresy `@jakubjaszcz.pl`. Przygotowane konta testowe:
 
 | Konto | Rola |
 |-------|------|
 | `pracownik1@jakubjaszcz.pl` | pracownik |
 | `pracownik2@jakubjaszcz.pl` | administrator (ma też widok pracownika) |
 
-Hasła są w mailu z rozwiązaniem. Admin może nadać rolę innym kontom z domeny: Administracja → Użytkownicy.
+Hasła są w mailu z rozwiązaniem. Administrator może nadać rolę admina innym kontom z domeny: Administracja → Użytkownicy.
 
 Co warto sprawdzić:
-- **Raport** (Administracja → Raport, Tydzień): 16–22.11.2026 = dane z analizy (1521 km, wykorzystanie 42,9%, 4 nieobsłużone prośby).
-- **Tydzień 14–18.12.2026 „żyje”:** pracownicy demo odbierają i zwracają auta o zaplanowanych godzinach (co 5 min), więc w ciągu dnia widać auta w trasie, wcześniejsze zwroty, spóźnienie (pn 13:00, czw 12:00), no-show (śr 10:30), wyjazd kilkudniowy (śr–czw), serwis (czw) i anulowanie (czw 15:00). Raport tygodnia rośnie na bieżąco.
-- **Rezerwacja i zmiana terminu** (`pracownik1`): pasek wolnych godzin w formularzu, potem „Zmień termin” na karcie rezerwacji.
+- **Raport** (`pracownik2` → Administracja → Raport → Tydzień 16–22.11.2026): dane z analizy (1521 km, wykorzystanie 42,9%, 4 nieobsłużone prośby). Także miesiąc i rok, eksport CSV.
+- **Tydzień 14–18.12.2026 „żyje”:** konta demo odbierają i zwracają auta o zaplanowanych godzinach (co 5 min), więc w ciągu dnia widać auta w trasie, wcześniejsze zwroty, spóźnienie (pn 13:00, czw 12:00), no-show (śr 10:30), wyjazd kilkudniowy (śr–czw), serwis (czw) i anulowanie (czw 15:00).
+- **Rezerwacja i zmiana terminu** (`pracownik1`): cel → dzień → godziny (pasek wolnych godzin) → auto; potem „Zmień termin” na karcie rezerwacji.
 - **Lista oczekujących:** wt 15.12 rano wszystkie auta są zajęte → `pracownik1`: „Powiadom mnie, gdy auto się zwolni” (np. 12:00–14:00). Ok. 11:45 jedno auto wraca wcześniej → powiadomienie. Szybciej: `pracownik2` → Administracja → Rezerwacje → klik w pasek → „Zwolnij auto”.
 - **7–11.12.2026:** zakończone wyjazdy, spóźniony zwrot, anulowanie, no-show, serwis; historia zmian po kliknięciu rezerwacji.
 
-## Uruchomienie lokalne (Docker)
+## Wymagania → realizacja
 
-Bez konta Supabase i Google. Wymaga: Docker, Node.js 20+, `make`, `bash` (Windows: WSL2). Wolne porty 3000 i 54321–54324.
+| # | Wymaganie | Gdzie |
+|---|-----------|-------|
+| 1 | Google + domena z ENV | `ALLOWED_EMAIL_DOMAIN`; sprawdzana w `/auth/callback`, `src/proxy.ts` i w bazie (migracje 0003, 0008, 0016) |
+| 2 | Role, serwis, anulowanie cudzych | panel Administracja; serwis anuluje kolidujące wyjazdy (0011) |
+| 3 | Rezerwacje kilkudniowe, brak nakładania w bazie | `EXCLUDE USING gist` (0001); testy „3.” |
+| 4 | Wydanie/zwrot, wcześniejszy zwrot zwalnia auto, licznik się nie cofa | `effective_end`, triggery licznika (0001); testy „4.” |
+| 5 | RLS: zajętość dla wszystkich, przebiegi tylko swoje | polityki RLS (0002, 0003); testy „5.” |
+| 6 | Raport miesięczny + CSV | `fleet_report()` (0014), dodatkowo tydzień i rok |
+| 7 | Migracje i dane przykładowe | `supabase/migrations`, `supabase/seed.sql`, `supabase/demo/` |
+| 8 | Testy w GitHub Actions przy każdym pushu | `tests/db/rules.test.mjs`, `.github/workflows/web-ci.yml` |
+| 9 | Vercel, wygodnie na telefonie | mobile-first, dolna nawigacja, arkusze od dołu ekranu |
+| + | Lista oczekujących z powiadomieniem, historia zmian | 0013, 0012 |
+
+## Uruchomienie lokalne
+
+### Docker (zalecane, bez kont Supabase i Google)
+
+Wymaga: Docker, Node.js 20+, `make`, `bash` (Windows: WSL2). Wolne porty 3000 i 54321–54324.
 
 ```bash
 npm ci
@@ -35,7 +53,7 @@ make local          # Supabase w Dockerze + migracje + dane + aplikacja w konten
 - Aplikacja: http://localhost:3000 (na `/login` przyciski kont testowych)
 - Podgląd bazy (Supabase Studio): http://127.0.0.1:54323
 
-Konta lokalne, hasło `test1234`:
+Konta lokalne, hasło `test1234` (logowanie hasłem działa tylko lokalnie):
 
 | E-mail | Rola |
 |--------|------|
@@ -53,6 +71,25 @@ Konta lokalne, hasło `test1234`:
 
 Scenariusze (najlepiej pojedynczo, po `make local-reset`): `odbior` (rezerwacja od teraz → przepustka → zwrot), `w-trasie`, `spoznienie`, `noshow`, `zajete`, `jutro`.
 
+Zmienne dla lokalnego Supabase `make local` zapisuje sam w `.env.development.local`, a `make local-down` je usuwa.
+
+### Z własnym projektem Supabase
+
+1. Utwórz projekt Supabase i skonfiguruj Google OAuth („Wdrożenie”, krok 1).
+2. Wgraj schemat: `npx supabase db push --db-url "<SUPABASE_DB_URL>"`, potem w SQL Editorze `SELECT set_allowed_email_domain('twoja-domena.pl');`.
+3. Skopiuj `.env.example` do `.env.local`, uzupełnij i uruchom `npm ci && npm run dev`.
+
+## Zmienne środowiskowe
+
+| Zmienna | Opis |
+|---------|------|
+| `NEXT_PUBLIC_SUPABASE_URL` | URL projektu Supabase |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | klucz anon/publishable (publiczny, dostęp ogranicza RLS). Nigdy `service_role`. |
+| `ALLOWED_EMAIL_DOMAIN` | domena firmy, np. `jakubjaszcz.pl` (można kilka po przecinku). Konto z tej domeny rejestruje się samo przy pierwszym logowaniu. Przy deployu trafia też do bazy (`allowed_email_domains`). |
+| `NEXT_PUBLIC_DEV_LOGIN` | tylko lokalnie (`1`): przyciski kont testowych; działa wyłącznie z Supabase na localhost |
+
+Pliki `.env*` (poza `.env.example`) są w `.gitignore`. Wartości produkcyjne są tylko w GitHubie (niżej).
+
 ## Testy
 
 ```bash
@@ -60,7 +97,7 @@ npm test            # reguły bazy na prawdziwym Postgresie (PGlite), bez Docker
 npm run lint && npx tsc --noEmit && npm run build
 ```
 
-GitHub Actions uruchamia to samo przy każdym pushu.
+Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot, uprawnienia, domena, no-show, serwis, historia, lista oczekujących, zmiana terminu. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
 
 ## Wdrożenie
 
@@ -68,9 +105,9 @@ Merge do `main` → `Web CI` → `Deploy`: najpierw migracje w Supabase (`supaba
 
 | Nazwa | Rodzaj | Wartość |
 |-------|--------|---------|
-| `ALLOWED_EMAIL_DOMAIN` | Variable | `jakubjaszcz.pl` (można kilka po przecinku) |
+| `ALLOWED_EMAIL_DOMAIN` | Variable | `jakubjaszcz.pl` |
 | `NEXT_PUBLIC_SUPABASE_URL` | Variable | Supabase → Project Settings → Data API |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Secret | klucz anon/publishable (nigdy `service_role`) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Secret | klucz anon/publishable |
 | `SUPABASE_DB_URL` | Secret | Supabase → Connect → Session pooler (z hasłem) |
 | `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Secret | token Vercel + `.vercel/project.json` |
 
@@ -86,27 +123,50 @@ Jednorazowo:
 
 ## Funkcje
 
-**Pracownik:** rezerwacja (cel → dzień → godziny → wolne auto, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem (jeśli wolne), przepustka dla portiera, odbiór i zwrot z licznikiem, przedłużenie o 30/60 min, anulowanie, lista oczekujących z powiadomieniem w aplikacji, historia własnych przejazdów i zmian.
+**Pracownik:** rezerwacja (cel → dzień → godziny → wolne auto, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem, przepustka dla portiera, odbiór i zwrot z licznikiem, przedłużenie o 30/60 min, anulowanie, lista oczekujących z powiadomieniem w aplikacji, historia własnych przejazdów i zmian.
 
 **Administrator:** harmonogram floty („Zwolnij auto” po kliknięciu paska), serwis (anuluje kolidujące rezerwacje), raport za tydzień / miesiąc / rok z eksportem CSV, historia zmian każdej rezerwacji, nadawanie roli admina.
 
-## Najważniejsze decyzje
+## Najważniejsze decyzje techniczne
 
-- **Reguły w bazie, nie w formularzu:** brak nakładania się (`EXCLUDE` na przedziale czasu), licznik nie cofa się, godziny pn–pt 8–18, no-show wygasa po 30 min, serwis anuluje kolidujące wyjazdy. Wszystko pokryte testami.
-- **Wcześniejszy zwrot zwalnia auto od razu**, a osoby z listy oczekujących dostają powiadomienie.
-- **Uprawnienia w RLS i funkcjach RPC:** pracownik widzi tylko swoje przebiegi; role zmienia tylko `set_user_role()` (admin nie odbierze roli sobie).
-- **Domena wymuszana w bazie:** konto spoza `ALLOWED_EMAIL_DOMAIN` nie powstanie, a istniejące jest blokowane w Supabase Auth (dane zostają).
+- **Reguły w bazie, nie w formularzu:** brak nakładania się (`EXCLUDE` na przedziale `[planned_start, effective_end)`), licznik nie cofa się, godziny pn–pt 8–18, no-show wygasa po 30 min, serwis anuluje kolidujące wyjazdy. Dwie osoby w tej samej sekundzie: wygrywa pierwsza, druga dostaje czytelny komunikat.
+- **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`, a osoby z listy oczekujących dostają powiadomienie.
+- **Bez osobnego backendu:** Supabase (RLS + funkcje RPC `SECURITY DEFINER`) zamiast własnego API. Mniej elementów, darmowy plan, uprawnienia w jednym miejscu.
+- **Uprawnienia w RLS i RPC:** każdy widzi zajętość wszystkich aut, ale liczniki i przebiegi tylko swoje; odbiór, zwrot, anulowanie, zmiana terminu i role tylko przez funkcje, które sprawdzają właściciela lub admina.
+- **Domena wymuszana w bazie:** konto spoza `ALLOWED_EMAIL_DOMAIN` nie powstanie, a istniejące jest blokowane w Supabase Auth (dane i historia zostają).
 - **Historia zmian rezerwacji** zapisywana triggerem (kto, kiedy, co) dla każdej ścieżki zapisu.
-- **Bez osobnego backendu:** Supabase (RLS + RPC) zamiast API w Go z analizy: mniej elementów, uprawnienia w jednym miejscu.
+- **Testy na prawdziwym Postgresie w procesie (PGlite):** te same migracje co produkcja, szybkie w CI, bez Dockera.
+- **Wdrożenie tylko z GitHuba:** migracje i build w jednym workflow, sekrety w jednym miejscu.
 
-## Ograniczenia
+## Zmiany względem analizy
+
+| Pierwsza wersja analizy | Aplikacja | Dlaczego |
+|-------------------------|-----------|----------|
+| Osobne API | Tylko Supabase (RLS + RPC) | Mniej ruchomych części, uprawnienia w jednym miejscu |
+| No-show: admin anuluje ręcznie | Automatyczne wygasanie po 30 min | Ręczne zwalnianie zostawiało ten sam problem co rezerwacje „na wszelki wypadek” |
+| Lista oczekujących i historia zmian „po MVP” | W MVP | Wszystkie 4 nieobsłużone prośby z tygodnia mieściły się w czasie zwolnionym przez wcześniejsze zwroty — trzeba o tym powiadomić czekających |
+| Raport miesięczny | Tydzień / miesiąc / rok | Tydzień z analizy da się porównać 1:1 z arkuszem |
+| Portier bez roli w systemie | Przepustka w telefonie pracownika, odbiór najwcześniej 15 min przed startem | Portier sprawdza wzrokowo, bez osobnego konta |
+| Liczniki aut jawne dla wszystkich | Kolumny publiczne + `vehicle_odometers()` | Wymaganie 5: liczniki tylko swoje |
+| Konto spoza domeny tylko nie powstaje | Istniejące konta spoza domeny są blokowane | Zmiana `ALLOWED_EMAIL_DOMAIN` musi działać także wstecz |
+
+Doszła też zmiana terminu przez pracownika: przy „anuluj i zarezerwuj od nowa” auto mógł w międzyczasie zająć ktoś inny.
+
+## Znane ograniczenia
 
 - Powiadomienia tylko w aplikacji (odświeżanie co 30 s), bez e-maila i pusha.
 - Lista oczekujących powiadamia wszystkich naraz: auto bierze, kto pierwszy zarezerwuje.
 - Wygasanie no-show bez crona: przy odczycie i przy nowej rezerwacji.
 - Raport liczy dni robocze pn–pt bez świąt; przejazd wlicza się do okresu zwrotu.
 - Przepustka to kontrola wzrokowa, nie zastępuje skrytki na kluczyki.
+- Testy automatyczne obejmują reguły w bazie; interfejs sprawdzany ręcznie, bez testów end-to-end.
 
 ## Korzystanie z AI
 
-_(Opisz własnymi słowami, z jakich narzędzi korzystałeś i do czego.)_ Przykład: asystent AI pomagał przy szkielecie UI, SQL i testach. Każdą zmianę weryfikowałem przez `tsc`, ESLint, testy bazy i build, a reguły biznesowe (nakładanie się, licznik, RLS) są pokryte testami uruchamianymi w CI.
+Aplikację budowałem z Claude Code (agent w terminalu, model Claude Opus), który pracował bezpośrednio w repozytorium. Analiza, decyzje produktowe i zakres były moje. Na start agent dostał moje zasady pracy (reguły w bazie, migracje idempotentne, bez `any`, testy i build po każdej zmianie, mobile-first, komunikaty po polsku), a potem kolejne zadania: konkretne funkcje, poprawki po moich testach na telefonie i na produkcji, dane demo, wdrożenie.
+
+Jak pilnowałem jakości:
+- każda zmiana na osobnym branchu i przez pull request, push dopiero po mojej akceptacji;
+- każda reguła biznesowa w migracji SQL z testem w `tests/db/rules.test.mjs`;
+- przed commitem lint, `tsc`, testy i build, a CI powtarza to przy każdym pushu;
+- funkcje sprawdzane ręcznie lokalnie (Docker) i na produkcji kontami testowymi.
