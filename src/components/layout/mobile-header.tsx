@@ -11,14 +11,23 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/auth-context";
+import { cn } from "@/lib/utils";
 
-/** Górny pasek na telefonie: logo + konto (wylogowanie). Na desktopie jest sidebar. */
-export function MobileHeader() {
+/**
+ * Górny pasek: logo + konto (wylogowanie).
+ * Admin: tylko na telefonie (na desktopie jest sidebar). `minimal` (pracownik): zawsze, bez ramki.
+ */
+export function MobileHeader({ minimal = false }: { minimal?: boolean }) {
   const { user, isAdmin, logout } = useAuth();
   const initial = user?.full_name?.slice(0, 1).toUpperCase() ?? "?";
 
   return (
-    <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/85 pt-[env(safe-area-inset-top)] backdrop-blur-md md:hidden">
+    <header
+      className={cn(
+        "sticky top-0 z-30 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-md",
+        !minimal && "border-b border-zinc-200/80 md:hidden",
+      )}
+    >
       <div className="flex h-14 items-center justify-between px-4">
         <Logo />
         <DropdownMenu>

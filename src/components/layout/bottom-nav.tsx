@@ -6,20 +6,26 @@ import { ClipboardList, Home, Shield } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { cn } from "@/lib/utils";
 
-export function BottomNav() {
+/** Dolna nawigacja. Admin: tylko na telefonie. `minimal` (pracownik): zawsze, w kolumnie telefonu. */
+export function BottomNav({ minimal = false }: { minimal?: boolean }) {
   const pathname = usePathname();
   const { isAdmin } = useAuth();
 
   const items = [
-    { href: "/", label: "Start", icon: Home },
-    { href: "/my-trips", label: "Moje przejazdy", icon: ClipboardList },
+    { href: "/", label: minimal ? "Jedź" : "Start", icon: Home },
+    { href: "/my-trips", label: minimal ? "Przejazdy" : "Moje przejazdy", icon: ClipboardList },
     ...(isAdmin ? [{ href: "/admin", label: "Administracja", icon: Shield }] : []),
   ];
 
   return (
     <nav
       aria-label="Nawigacja"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      className={cn(
+        "fixed bottom-0 z-40 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md",
+        minimal
+          ? "left-1/2 w-full max-w-md -translate-x-1/2 md:border-x"
+          : "inset-x-0 md:hidden",
+      )}
     >
       <ul className="mx-auto flex h-16 max-w-lg items-stretch">
         {items.map((item) => {
