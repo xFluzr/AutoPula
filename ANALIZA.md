@@ -48,7 +48,7 @@ Wszystkie 4 prośby z czatu dało się obsłużyć obecnymi autami, bo auta wrac
 
 1. Zwrot zwalnia slot od razu (stan licznika w telefonie).
 2. Rezerwacja <30 s, krótkie domyślne przedziały, „Przedłuż o 30/60 min”.
-3. Raport miesięczny: godziny zarezerwowane vs faktyczne na osobę.
+3. Raport miesięczny dla każdego pracownika: łączne km, każdy wyjazd (data, auto, cel, liczniki), godziny zarezerwowane vs faktyczne, nieodebrane rezerwacje.
 
 ## 3. Scenariusz awarii: 2 auta
 
@@ -73,6 +73,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 13 | Rezerwacja poza 8:00–18:00 lub w weekend | Odrzucona w bazie (trigger); serwis admina bez ograniczeń |
 | 14 | Przedłużenie, gdy następna osoba już zarezerwowała | Odrzucone (`EXCLUDE`), czytelny komunikat w aplikacji |
 | 15 | Kluczyk bez rezerwacji | Portier wydaje kluczyk tylko po zielonej przepustce w telefonie (od 15 min przed startem); żywy zegar utrudnia pokazanie zrzutu ekranu |
+| 16 | Rezerwacja na jutro założona dziś wieczorem | Dozwolona: rezerwować można o każdej porze, termin musi mieścić się w pn–pt 8–18. Odbiór najwcześniej 15 min przed startem (RPC), więc nie da się wejść w cudzy przedział |
 
 ## 5. Model danych
 
@@ -98,7 +99,7 @@ Kluczowe ograniczenia:
 
 ## 6. Zakres MVP
 
-**Budujemy:** logowanie Google (domena), rezerwacja <30 s (także kilkudniowa), przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina + CSV, migracje, testy CI.
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (dzień → godziny → cel → wolne auto; także kilkudniowa), przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
 
 **Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki. Lista oczekujących i historia zmian rezerwacji: po MVP.
 

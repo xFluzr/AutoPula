@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { TripList } from "@/components/fleet/trip-list";
+import { PageHeader } from "@/components/layout/page-header";
+import { formatKm } from "@/lib/format";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,9 +49,10 @@ export default function MyTripsPage() {
 
   const upcoming = useMemo(
     () =>
-      items.filter(
-        (r) => r.status === "booked" || r.status === "in_progress",
-      ),
+      // Lista przychodzi od najnowszych; nadchodzące pokazujemy od najbliższej.
+      items
+        .filter((r) => r.status === "booked" || r.status === "in_progress")
+        .reverse(),
     [items],
   );
   const past = useMemo(
@@ -62,6 +65,22 @@ export default function MyTripsPage() {
       ),
     [items],
   );
+
+  // Podsumowanie bieżącego miesiąca: te same dane, które dostaje księgowość.
+  const month = useMemo(() => {
+    const now = new Date();
+    const done = items.filter((r) => {
+      if (r.status !== "completed" || !r.actual_end) return false;
+      const d = new Date(r.actual_end);
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    });
+    return {
+      label: now.toLocaleDateString("pl-PL", { month: "long" }),
+      km: done.reduce((acc, r) => acc + (r.trip_log?.distance_km ?? 0), 0),
+      trips: done.length,
+      cars: new Set(done.map((r) => r.vehicle?.name).filter(Boolean)).size,
+    };
+  }, [items]);
 
   async function confirmCancel() {
     if (!user || !cancelId) return;
@@ -80,12 +99,26 @@ export default function MyTripsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Moje przejazdy</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Nadchodzące i zakończone rezerwacje oraz Twoje przebiegi.
-        </p>
-      </div>
+      <PageHeader
+        title="Moje przejazdy"
+        description="Nadchodzące rezerwacje i historia Twoich wyjazdów."
+      />
+
+      <section
+        aria-label="Podsumowanie miesiąca"
+        className="grid grid-cols-3 divide-x divide-zinc-100 rounded-2xl border border-zinc-200 bg-white shadow-xs"
+      >
+        {[
+          { label: `Km · ${month.label}`, value: loading ? "…" : formatKm(month.km) },
+          { label: "Wyjazdy", value: loading ? "…" : String(month.trips) },
+          { label: "Auta", value: loading ? "…" : String(month.cars) },
+        ].map((k) => (
+          <div key={k.label} className="px-3 py-3.5 sm:px-5">
+            <p className="truncate text-xs font-medium text-zinc-500">{k.label}</p>
+            <p className="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900 sm:text-2xl">{k.value}</p>
+          </div>
+        ))}
+      </section>
 
       {loadError ? (
         <div
@@ -100,9 +133,13 @@ export default function MyTripsPage() {
       ) : null}
 
       <Tabs defaultValue="upcoming">
-        <TabsList>
-          <TabsTrigger value="upcoming">Nadchodzące</TabsTrigger>
-          <TabsTrigger value="past">Zakończone</TabsTrigger>
+        <TabsList className="w-full sm:w-auto">
+          <TabsTrigger value="upcoming" className="flex-1 sm:flex-none">
+            Nadchodzące ({upcoming.length})
+          </TabsTrigger>
+          <TabsTrigger value="past" className="flex-1 sm:flex-none">
+            Historia
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="upcoming" className="mt-4">
           <TripList
@@ -138,11 +175,13 @@ export default function MyTripsPage() {
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="np. wyjazd odwołany"
+              className="h-12 rounded-xl text-base"
             />
           </div>
           <Button
             variant="destructive"
-            className="h-11 w-full"
+            size="touch"
+            className="w-full"
             disabled={busy || !reason.trim()}
             onClick={confirmCancel}
           >

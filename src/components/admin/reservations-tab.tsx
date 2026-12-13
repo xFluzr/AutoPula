@@ -22,7 +22,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatRange } from "@/lib/format";
+import { RESERVATION_STATUS } from "@/lib/status";
+import { cn } from "@/lib/utils";
 import { cancelReservation } from "@/lib/api";
 import type { ReservationWithMeta } from "@/types";
 
@@ -69,10 +71,10 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
           placeholder="Filtruj: osoba, auto, cel…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="sm:max-w-xs"
+          className="h-11 rounded-xl sm:max-w-xs"
         />
         <Select value={status} onValueChange={(v) => v && setStatus(v)}>
-          <SelectTrigger className="w-full sm:w-44">
+          <SelectTrigger className="h-11 w-full rounded-xl sm:w-48">
             <SelectValue placeholder="Status" />
           </SelectTrigger>
           <SelectContent>
@@ -86,12 +88,64 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
         </Select>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
+      <p className="text-xs text-zinc-500">{filtered.length} rezerwacji</p>
+
+      {/* Telefon: karty */}
+      <ul className="space-y-2 md:hidden">
+        {filtered.length === 0 ? (
+          <li className="rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-10 text-center text-sm text-zinc-500">
+            Brak rezerwacji dla wybranych filtrów.
+          </li>
+        ) : (
+          filtered.map((r) => {
+            const st = RESERVATION_STATUS[r.status];
+            const canCancel = r.status === "booked" || r.status === "in_progress";
+            return (
+              <li key={r.id} className="rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-zinc-900">
+                      {r.type === "maintenance" ? "Serwis" : r.user?.full_name}
+                    </p>
+                    <p className="truncate text-sm text-zinc-600">
+                      {r.vehicle?.name} · {r.purpose}
+                    </p>
+                    <p className="text-xs text-zinc-500">
+                      {formatDateTime(r.planned_start)} · {formatRange(r.planned_start, r.effective_end)}
+                    </p>
+                  </div>
+                  <Badge variant="outline" className={cn("shrink-0", st.className)}>
+                    {st.label}
+                  </Badge>
+                </div>
+                {canCancel ? (
+                  <div className="mt-2 flex justify-end">
+                    <Button
+                      variant="ghost"
+                      className="h-10 text-rose-700 hover:bg-rose-50"
+                      onClick={() => {
+                        setCancelId(r.id);
+                        setReason("");
+                      }}
+                    >
+                      Anuluj
+                    </Button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })
+        )}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <div className="hidden overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-xs md:block">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Auto</TableHead>
               <TableHead>Osoba</TableHead>
+              <TableHead>Cel</TableHead>
               <TableHead>Termin</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Akcja</TableHead>
@@ -100,7 +154,7 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-zinc-500">
+                <TableCell colSpan={6} className="py-8 text-center text-zinc-500">
                   Brak rezerwacji dla wybranych filtrów.
                 </TableCell>
               </TableRow>
@@ -117,7 +171,8 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
                         {vehicle?.plate_number}
                       </div>
                     </TableCell>
-                    <TableCell>{user?.full_name}</TableCell>
+                    <TableCell>{r.type === "maintenance" ? "Serwis" : user?.full_name}</TableCell>
+                    <TableCell className="max-w-48 truncate text-sm text-zinc-600">{r.purpose}</TableCell>
                     <TableCell className="text-sm text-zinc-600">
                       {formatDateTime(r.planned_start)}
                       <br />
@@ -126,7 +181,9 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
                       </span>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline">{r.status}</Badge>
+                      <Badge variant="outline" className={RESERVATION_STATUS[r.status].className}>
+                        {RESERVATION_STATUS[r.status].label}
+                      </Badge>
                     </TableCell>
                     <TableCell className="text-right">
                       {canCancel ? (
@@ -170,7 +227,8 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
           </div>
           <Button
             variant="destructive"
-            className="h-11 w-full"
+            size="touch"
+            className="w-full"
             disabled={busy || !reason.trim()}
             onClick={confirmCancel}
           >

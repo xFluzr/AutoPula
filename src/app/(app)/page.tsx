@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CalendarPlus } from "lucide-react";
 import { toast } from "sonner";
 import { ActiveReservationCard } from "@/components/fleet/active-reservation-card";
-import { KeyPass } from "@/components/fleet/key-pass";
 import { DayTimeline } from "@/components/fleet/day-timeline";
+import { KeyPass } from "@/components/fleet/key-pass";
 import { PickupSheet, ReturnSheet } from "@/components/fleet/pickup-return-sheets";
 import { ReserveSheet } from "@/components/fleet/reserve-sheet";
 import { VehicleCards } from "@/components/fleet/vehicle-cards";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import {
@@ -29,7 +31,7 @@ export default function DashboardPage() {
   const [extending, setExtending] = useState(false);
 
   const [reserveOpen, setReserveOpen] = useState(false);
-  const [reserveVehicleId, setReserveVehicleId] = useState<string | null>(null);
+  const [preferredVehicleId, setPreferredVehicleId] = useState<string | null>(null);
   const [pickupOpen, setPickupOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [passOpen, setPassOpen] = useState(false);
@@ -55,13 +57,13 @@ export default function DashboardPage() {
     }
   }, [user, isAdmin]);
 
-  const activeVehicle = active?.vehicle ?? null;
-  const startKm =
-    active?.trip_log?.odometer_start_km ?? activeVehicle?.current_odometer_km ?? 0;
-
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const activeVehicle = active?.vehicle ?? null;
+  const startKm =
+    active?.trip_log?.odometer_start_km ?? activeVehicle?.current_odometer_km ?? 0;
 
   async function handleExtend(minutes: 30 | 60) {
     if (!active) return;
@@ -76,86 +78,88 @@ export default function DashboardPage() {
     await reload();
   }
 
+  function openReserve(vehicleId: string | null) {
+    setPreferredVehicleId(vehicleId);
+    setReserveOpen(true);
+  }
+
   const freeCount = vehicles.filter((v) => v.availability === "available").length;
-  const selected =
-    vehicles.find((v) => v.id === reserveVehicleId) ?? null;
+  const today = new Date().toLocaleDateString("pl-PL", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight text-zinc-900">
-          Cześć, {user?.full_name.split(" ")[0]}
-        </h1>
-        <p className="mt-2 text-lg text-zinc-600">
-          {active
-            ? "Masz auto — zwróć je, gdy skończysz."
-            : `Wybierz auto. Wolne: ${loading ? "…" : freeCount} z ${vehicles.length || 3}.`}
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title={`Cześć, ${user?.full_name.split(" ")[0] ?? ""}`}
+        description={today.charAt(0).toUpperCase() + today.slice(1)}
+        action={
+          <Button size="touch" className="hidden md:inline-flex" onClick={() => openReserve(null)}>
+            <CalendarPlus className="size-5" />
+            Nowa rezerwacja
+          </Button>
+        }
+      />
 
       {loadError ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-base text-rose-800"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
         >
           <span>{loadError}</span>
-          <Button size="lg" variant="outline" onClick={() => void reload()}>
+          <Button variant="outline" onClick={() => void reload()}>
             Spróbuj ponownie
           </Button>
         </div>
       ) : null}
 
       {active && activeVehicle ? (
-        <ActiveReservationCard
-          reservation={active}
-          vehicle={activeVehicle}
-          extending={extending}
-          onPickup={() => setPickupOpen(true)}
-          onShowPass={() => setPassOpen(true)}
-          onReturn={() => setReturnOpen(true)}
-          onExtend={handleExtend}
-        />
-      ) : (
-        <section className="space-y-3">
-          <h2 className="text-xl font-bold text-zinc-900">Auta</h2>
-          <VehicleCards
-            vehicles={vehicles}
-            loading={loading}
-            onSelect={(id) => {
-              setReserveVehicleId(id);
-              setReserveOpen(true);
-            }}
-          />
-        </section>
-      )}
-
-      {active && !loading ? (
-        <section className="space-y-3">
-          <h2 className="text-base font-semibold text-zinc-500">Inne auta</h2>
-          <VehicleCards
-            vehicles={vehicles}
-            loading={false}
-            onSelect={(id) => {
-              setReserveVehicleId(id);
-              setReserveOpen(true);
-            }}
+        <section aria-labelledby="active-title" className="space-y-3">
+          <h2 id="active-title" className="text-sm font-semibold text-zinc-500">
+            Twoja rezerwacja
+          </h2>
+          <ActiveReservationCard
+            reservation={active}
+            vehicle={activeVehicle}
+            extending={extending}
+            onPickup={() => setPickupOpen(true)}
+            onShowPass={() => setPassOpen(true)}
+            onReturn={() => setReturnOpen(true)}
+            onExtend={handleExtend}
           />
         </section>
       ) : null}
 
+      <Button size="touch" className="h-14 w-full text-base md:hidden" onClick={() => openReserve(null)}>
+        <CalendarPlus className="size-5" />
+        Zarezerwuj auto
+      </Button>
+
+      <section aria-labelledby="fleet-title" className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <h2 id="fleet-title" className="text-sm font-semibold text-zinc-500">
+            Flota teraz
+          </h2>
+          {!loading ? (
+            <p className="text-sm text-zinc-500">
+              Wolne: <span className="font-semibold text-zinc-900">{freeCount}</span> z {vehicles.length}
+            </p>
+          ) : null}
+        </div>
+        <VehicleCards vehicles={vehicles} loading={loading} onSelect={openReserve} />
+      </section>
+
       {isAdmin ? (
-        <section className="space-y-3 border-t border-zinc-200 pt-6">
+        <section aria-labelledby="timeline-title" className="space-y-3">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Harmonogram (admin)
+            <h2 id="timeline-title" className="text-sm font-semibold text-zinc-500">
+              Harmonogram floty
             </h2>
-            <p className="text-sm text-zinc-500">Zajętość 8:00–18:00</p>
+            <p className="text-xs text-zinc-400">Widoczny dla administratora · 8:00–18:00</p>
           </div>
-          <DayTimeline
-            reservations={reservations}
-            vehicles={vehicles}
-            loading={loading}
-          />
+          <DayTimeline reservations={reservations} vehicles={vehicles} loading={loading} />
         </section>
       ) : null}
 
@@ -164,7 +168,8 @@ export default function DashboardPage() {
           open={reserveOpen}
           onOpenChange={setReserveOpen}
           userId={user.id}
-          vehicle={selected}
+          vehicles={vehicles}
+          preferredVehicleId={preferredVehicleId}
           onCreated={reload}
         />
       ) : null}

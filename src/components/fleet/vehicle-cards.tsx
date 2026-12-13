@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { ChevronRight } from "lucide-react";
 import { vehicleImageSrc } from "@/lib/vehicle-images";
 import { cn } from "@/lib/utils";
 import type { VehicleWithStatus } from "@/types";
@@ -11,90 +12,66 @@ type Props = {
   onSelect: (vehicleId: string) => void;
 };
 
-function statusTone(availability: VehicleWithStatus["availability"]) {
-  if (availability === "available") {
-    return {
-      badge: "bg-emerald-600 text-white",
-      label: "WOLNE",
-      ring: "ring-emerald-200",
-    };
-  }
-  if (availability === "maintenance") {
-    return {
-      badge: "bg-rose-600 text-white",
-      label: "SERWIS",
-      ring: "ring-rose-100",
-    };
-  }
-  return {
-    badge: "bg-amber-500 text-white",
-    label: "ZAJĘTE",
-    ring: "ring-amber-100",
-  };
-}
+const TONE: Record<VehicleWithStatus["availability"], { dot: string; text: string; label: string }> = {
+  available: { dot: "bg-emerald-500", text: "text-emerald-700", label: "Wolne" },
+  in_use: { dot: "bg-amber-500", text: "text-amber-700", label: "Zajęte" },
+  maintenance: { dot: "bg-rose-500", text: "text-rose-700", label: "Serwis" },
+};
 
+/**
+ * Flota "teraz". Telefon: zwarte wiersze (miniatura + status), od sm: karty ze zdjęciem.
+ * Dotknięcie otwiera rezerwację z podpowiedzianym autem (także zajętym — na inny termin).
+ */
 export function VehicleCards({ vehicles, loading, onSelect }: Props) {
   if (loading) {
     return (
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         {[1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="h-56 animate-pulse rounded-3xl bg-zinc-200/80"
-          />
+          <div key={i} className="h-20 animate-pulse rounded-2xl bg-zinc-200/70 sm:h-56" />
         ))}
       </div>
     );
   }
 
   return (
-    <div className="grid gap-4 sm:grid-cols-3">
+    <ul className="grid gap-3 sm:grid-cols-3">
       {vehicles.map((v) => {
-        const free = v.availability === "available";
-        const tone = statusTone(v.availability);
+        const tone = TONE[v.availability];
         return (
-          <button
-            key={v.id}
-            type="button"
-            onClick={() => onSelect(v.id)}
-            className={cn(
-              "group overflow-hidden rounded-3xl border border-zinc-200 bg-white text-left shadow-sm ring-1 transition",
-              tone.ring,
-              free
-                ? "hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]"
-                : "opacity-90",
-            )}
-          >
-            <div className="relative aspect-[16/10] bg-zinc-100">
-              <Image
-                src={vehicleImageSrc(v)}
-                alt={v.name}
-                fill
-                className="object-cover"
-                sizes="(max-width: 640px) 100vw, 33vw"
-                priority
-              />
-              <span
-                className={cn(
-                  "absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-bold tracking-wide shadow",
-                  tone.badge,
-                )}
-              >
-                {tone.label}
+          <li key={v.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(v.id)}
+              className="group flex w-full items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-2.5 text-left shadow-xs transition hover:border-zinc-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 sm:flex-col sm:items-stretch sm:gap-0 sm:overflow-hidden sm:p-0"
+            >
+              <span className="relative h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100 sm:aspect-[16/10] sm:h-auto sm:w-full sm:rounded-none">
+                <Image
+                  src={vehicleImageSrc(v)}
+                  alt={v.name}
+                  fill
+                  className="object-cover transition duration-300 group-hover:scale-[1.02]"
+                  sizes="(max-width: 640px) 80px, 33vw"
+                />
               </span>
-            </div>
-            <div className="space-y-1 p-4">
-              <p className="text-xl font-bold tracking-tight text-zinc-900">
-                {v.name}
-              </p>
-              <p className="font-mono text-sm text-zinc-500">{v.plate_number}</p>
-              <p className="pt-1 text-base font-semibold text-zinc-700">
-                {free ? "Dotknij → weź auto" : v.status_label}
-              </p>
-            </div>
-          </button>
+              <span className="min-w-0 flex-1 sm:p-4">
+                <span className="flex items-center justify-between gap-2">
+                  <span className="truncate text-base font-semibold text-zinc-900">{v.name}</span>
+                  <span className={cn("hidden items-center gap-1.5 text-xs font-medium sm:flex", tone.text)}>
+                    <span className={cn("size-2 rounded-full", tone.dot)} />
+                    {tone.label}
+                  </span>
+                </span>
+                <span className="block font-mono text-xs text-zinc-500">{v.plate_number}</span>
+                <span className={cn("mt-1 flex items-center gap-1.5 text-sm", tone.text)}>
+                  <span className={cn("size-2 rounded-full sm:hidden", tone.dot)} />
+                  {v.status_label}
+                </span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 text-zinc-300 sm:hidden" />
+            </button>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }

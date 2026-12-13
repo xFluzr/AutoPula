@@ -30,7 +30,7 @@ tests/db/                testy reguł bazy (wymagania 1, 3, 4, 5, 7 + godziny pr
 
 ## Uruchomienie lokalne
 
-1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0009), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0010), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
 2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
    ```sql
    SELECT public.set_allowed_email_domain('cepixel.com');
@@ -125,7 +125,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 ## Role
 
 - **Pracownik:** widzi zajętość wszystkich aut, rezerwuje (także na kilka dni), odbiera i zwraca auto z odczytem licznika, przedłuża o 30/60 min, anuluje własne rezerwacje. Widzi tylko własne przebiegi.
-- **Administrator:** dodatkowo oznacza auto „w serwisie” na wybrany okres, anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny z eksportem CSV.
+- **Administrator:** dodatkowo oznacza auto „w serwisie” na wybrany okres, anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny: dla każdego pracownika łączne km i lista wyjazdów (data, auto, cel, liczniki), nieodebrane rezerwacje, eksport CSV (średnik + BOM, otwiera się poprawnie w polskim Excelu).
 
 ## Najważniejsze decyzje techniczne
 
@@ -136,6 +136,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 - **Prywatność liczników.** Tabela `vehicles` jest czytelna tylko w kolumnach publicznych. Stan licznika zwraca `vehicle_odometers()`: adminowi wszystkie, pracownikowi tylko auta, które ma zarezerwowane.
 - **Dostęp sprawdzany podwójnie.** Trigger na `auth.users` nie tworzy konta spoza domeny, a proxy i callback wylogowują sesję spoza `ALLOWED_EMAIL_DOMAIN`.
 - **No-show wygasa po 30 min.** Status `expired` (odróżniony od `cancelled`, do statystyk). Usuwa główną przyczynę braku aut z analizy: rezerwacje na cały dzień „na wszelki wypadek”.
+- **Rezerwacja o dowolnej porze, termin 8–18.** Formularz: dzień → godzina → na ile → cel → wolne auto (zajętość liczona dla wybranego przedziału). Odbiór najwcześniej 15 min przed startem (migracja 0010), żeby rezerwacja na jutro nie pozwalała zabrać auta dziś.
 - **Przepustka dla portiera.** Pełnoekranowy ekran w telefonie: zielony (wydaj kluczyk), pomarańczowy (za wcześnie), czerwony (wygasła). Bez trzeciej roli w systemie.
 - **Godziny wydawania aut.** Wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw), wymuszone triggerem. Serwis bez ograniczeń.
 - **Testy na prawdziwym Postgresie.** PGlite uruchamia te same migracje co produkcja, bez Dockera, także w GitHub Actions przy każdym pushu.

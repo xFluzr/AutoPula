@@ -51,7 +51,7 @@ function PickupForm({
       toast.error(result.error);
       return;
     }
-    toast.success("Auto odebrane — możesz jechać");
+    toast.success("Auto odebrane", { description: "Szerokiej drogi!" });
     onOpenChange(false);
     onDone();
   }
@@ -61,7 +61,7 @@ function PickupForm({
       {knownKm != null ? (
         <div className="rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-center">
           <p className="text-sm text-zinc-500">Ostatni przebieg</p>
-          <p className="text-3xl font-bold tabular-nums text-zinc-900">
+          <p className="text-3xl font-semibold tabular-nums text-zinc-900">
             {formatKm(knownKm)}
           </p>
         </div>
@@ -80,7 +80,7 @@ function PickupForm({
             setError(null);
           }}
           onFocus={(e) => scrollInputIntoView(e.currentTarget)}
-          className="h-16 text-center text-3xl font-bold tabular-nums"
+          className="h-16 rounded-xl text-center text-3xl font-semibold tabular-nums"
           aria-invalid={Boolean(error)}
         />
         {error ? (
@@ -89,7 +89,7 @@ function PickupForm({
           </p>
         ) : null}
       </div>
-      <Button type="submit" className="h-14 w-full text-lg font-bold" disabled={loading}>
+      <Button type="submit" size="touch" className="w-full" disabled={loading}>
         {loading ? "Zapisuję…" : "Potwierdź odbiór"}
       </Button>
     </form>
@@ -160,7 +160,7 @@ function ReturnForm({
       toast.error(result.error);
       return;
     }
-    toast.success("Zwrot OK — auto wolne");
+    toast.success("Auto zwrócone", { description: "Od teraz jest wolne dla innych." });
     onOpenChange(false);
     onDone();
   }
@@ -186,7 +186,7 @@ function ReturnForm({
             setError(null);
           }}
           onFocus={(e) => scrollInputIntoView(e.currentTarget)}
-          className="h-16 text-center text-3xl font-bold tabular-nums"
+          className="h-16 rounded-xl text-center text-3xl font-semibold tabular-nums"
           aria-invalid={Boolean(error)}
         />
         {error ? (
@@ -197,10 +197,11 @@ function ReturnForm({
       </div>
       <Button
         type="submit"
-        className="h-14 w-full bg-emerald-600 text-lg font-bold hover:bg-emerald-700"
+        size="touch"
+        className="w-full"
         disabled={loading}
       >
-        {loading ? "Zapisuję…" : "ZWRÓĆ AUTO"}
+        {loading ? "Zapisuję…" : "Potwierdź zwrot"}
       </Button>
     </form>
   );

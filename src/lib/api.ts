@@ -211,6 +211,101 @@ export async function fetchActiveReservation(
   return data ? withMeta(data, await fetchOdometers()) : null;
 }
 
+export type BusySlot = {
+  vehicle_id: string;
+  type: "trip" | "maintenance";
+  planned_start: string;
+  effective_end: string;
+};
+
+/** Aktywne rezerwacje wszystkich aut w przedziale — do pokazania, które auto jest wolne. */
+export async function fetchBusySlots(fromIso: string, toIso: string): Promise<BusySlot[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("reservations")
+    .select("vehicle_id, type, planned_start, effective_end")
+    .in("status", ["booked", "in_progress"])
+    .lt("planned_start", toIso)
+    .gt("effective_end", fromIso)
+    .order("planned_start");
+  return unwrap(data, error);
+}
+
+export type MonthlyTrip = {
+  id: string;
+  user_id: string;
+  user_name: string;
+  vehicle_name: string;
+  plate_number: string;
+  purpose: string;
+  actual_start: string;
+  actual_end: string;
+  odometer_start_km: number;
+  odometer_end_km: number;
+  distance_km: number;
+};
+
+function monthBounds(month: string): { from: string; to: string } {
+  const [y, m] = month.split("-").map(Number);
+  return {
+    from: new Date(y, m - 1, 1).toISOString(),
+    to: new Date(y, m, 1).toISOString(),
+  };
+}
+
+/**
+ * Zakończone wyjazdy z miesiąca (wg daty zwrotu, jak monthly_report) i liczba
+ * nieodebranych rezerwacji na osobę. Admin widzi wszystkich, pracownik — RLS — tylko siebie.
+ */
+export async function fetchMonthlyTrips(month: string): Promise<{
+  trips: MonthlyTrip[];
+  noShows: Record<string, number>;
+}> {
+  const { from, to } = monthBounds(month);
+  const supabase = getSupabaseBrowserClient();
+  const [done, expired] = await Promise.all([
+    supabase
+      .from("reservations")
+      .select(RESERVATION_WITH_META)
+      .eq("type", "trip")
+      .eq("status", "completed")
+      .gte("actual_end", from)
+      .lt("actual_end", to)
+      .order("actual_start"),
+    supabase
+      .from("reservations")
+      .select("user_id")
+      .eq("type", "trip")
+      .eq("status", "expired")
+      .gte("planned_start", from)
+      .lt("planned_start", to),
+  ]);
+  const trips: MonthlyTrip[] = unwrap(done.data, done.error).flatMap((row) => {
+    const r = withMeta(row);
+    const log = r.trip_log;
+    if (!log || log.odometer_end_km == null || !r.actual_start || !r.actual_end) return [];
+    return [
+      {
+        id: r.id,
+        user_id: r.user_id,
+        user_name: r.user?.full_name ?? "—",
+        vehicle_name: r.vehicle?.name ?? "—",
+        plate_number: r.vehicle?.plate_number ?? "",
+        purpose: r.purpose,
+        actual_start: r.actual_start,
+        actual_end: r.actual_end,
+        odometer_start_km: log.odometer_start_km,
+        odometer_end_km: log.odometer_end_km,
+        distance_km: log.distance_km ?? log.odometer_end_km - log.odometer_start_km,
+      },
+    ];
+  });
+  const noShows: Record<string, number> = {};
+  for (const row of unwrap(expired.data, expired.error)) {
+    noShows[row.user_id] = (noShows[row.user_id] ?? 0) + 1;
+  }
+  return { trips, noShows };
+}
+
 export async function createReservation(input: {
   vehicle_id: string;
   user_id: string;
@@ -229,28 +324,6 @@ export async function createReservation(input: {
     .single();
   if (error) return fail(error);
   return { ok: true, id: data.id };
-}
-
-/** Rezerwacja od zaraz + odbiór z licznikiem (prosty flow pracownika). */
-export async function startTripNow(input: {
-  vehicle_id: string;
-  user_id: string;
-  purpose: string;
-  planned_start: string;
-  planned_end: string;
-  odometer_km: number;
-}): Promise<Result> {
-  const created = await createReservation({
-    vehicle_id: input.vehicle_id,
-    user_id: input.user_id,
-    purpose: input.purpose,
-    planned_start: input.planned_start,
-    planned_end: input.planned_end,
-  });
-  if (!created.ok) return created;
-  const picked = await pickupVehicle(created.id, input.odometer_km);
-  if (!picked.ok) return picked;
-  return { ok: true };
 }
 
 export async function pickupVehicle(
