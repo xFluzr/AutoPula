@@ -2,11 +2,13 @@
 // Po zmianie schematu zaktualizuj ręcznie lub wygeneruj: `supabase gen types typescript`.
 
 import type {
+  AppNotification,
   ReservationEventAction,
   ReservationEventActorRole,
   ReservationStatus,
   ReservationType,
   Role,
+  WaitlistEntry,
 } from "@/types";
 
 type ProfileRow = {
@@ -59,6 +61,9 @@ type ReservationEventRow = {
   action: ReservationEventAction;
   details: Record<string, unknown>;
 };
+
+// Interfejs → typ obiektowy: typy Supabase wymagają wierszy przypisywalnych do Record<string, unknown>.
+type AsRow<T> = { [K in keyof T]: T[K] };
 
 export type Database = {
   public: {
@@ -156,6 +161,18 @@ export type Database = {
           },
         ];
       };
+      waitlist: {
+        Row: AsRow<WaitlistEntry>;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      notifications: {
+        Row: AsRow<AppNotification>;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       allowed_email_domains: {
         Row: { domain: string };
         Insert: { domain: string };
@@ -190,6 +207,13 @@ export type Database = {
         Args: { p_reservation_id: string; p_reason: string };
         Returns: undefined;
       };
+      join_waitlist: {
+        Args: { p_vehicle_id: string | null; p_start: string; p_end: string; p_purpose: string };
+        Returns: string;
+      };
+      leave_waitlist: { Args: { p_waitlist_id: string }; Returns: undefined };
+      claim_waitlist: { Args: { p_waitlist_id: string }; Returns: string };
+      mark_notifications_read: { Args: Record<never, never>; Returns: undefined };
       monthly_report: {
         Args: { p_month: string };
         Returns: MonthlyReportJson;

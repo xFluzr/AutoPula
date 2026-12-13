@@ -1,0 +1,79 @@
+"use client";
+
+import { useState } from "react";
+import { Bell } from "lucide-react";
+import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
+import { Button } from "@/components/ui/button";
+import { useNotifications } from "@/contexts/notifications-context";
+import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+/** Dzwonek z licznikiem nieprzeczytanych i listą powiadomień. */
+export function NotificationsBell({ className }: { className?: string }) {
+  const { notifications, unread, waitlist, markAllRead, claim } = useNotifications();
+  const [open, setOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const waiting = new Set(waitlist.map((w) => w.id));
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={unread > 0 ? `Powiadomienia: ${unread} nowe` : "Powiadomienia"}
+        onClick={() => {
+          setOpen(true);
+          void markAllRead();
+        }}
+        className={cn(
+          "relative flex size-9 items-center justify-center rounded-full text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20",
+          className,
+        )}
+      >
+        <Bell className="size-5" />
+        {unread > 0 ? (
+          <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">
+            {unread > 9 ? "9+" : unread}
+          </span>
+        ) : null}
+      </button>
+
+      <ResponsiveSheet open={open} onOpenChange={setOpen} title="Powiadomienia">
+        {notifications.length === 0 ? (
+          <p className="py-6 text-center text-sm text-zinc-500">
+            Brak powiadomień. Gdy zapiszesz się na listę oczekujących, tu dowiesz się o wolnym aucie.
+          </p>
+        ) : (
+          <ul className="-mx-4 divide-y divide-zinc-100">
+            {notifications.map((n) => {
+              const canClaim = n.waitlist_id != null && waiting.has(n.waitlist_id);
+              return (
+                <li key={n.id} className="space-y-2 px-4 py-3.5">
+                  <div>
+                    <p className="text-sm font-semibold text-zinc-900">{n.title}</p>
+                    <p className="text-sm text-zinc-600">{n.body}</p>
+                    <p className="text-xs text-zinc-400">{formatDateTime(n.created_at)}</p>
+                  </div>
+                  {canClaim ? (
+                    <Button
+                      size="sm"
+                      className="rounded-xl"
+                      disabled={busyId === n.id}
+                      onClick={async () => {
+                        setBusyId(n.id);
+                        const ok = await claim(n.waitlist_id!);
+                        setBusyId(null);
+                        if (ok) setOpen(false);
+                      }}
+                    >
+                      Zarezerwuj
+                    </Button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </ResponsiveSheet>
+    </>
+  );
+}

@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { createReservation, fetchBusySlots, type BusySlot } from "@/lib/api";
+import { useNotifications } from "@/contexts/notifications-context";
+import { createReservation, fetchBusySlots, joinWaitlist, type BusySlot } from "@/lib/api";
 import { COMMON_PURPOSES } from "@/lib/purposes";
 import { formatTime } from "@/lib/format";
 import {
@@ -124,6 +125,7 @@ function ReserveForm({
   const [busy, setBusy] = useState<BusySlot[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { refresh: refreshNotifications } = useNotifications();
 
   const starts = useMemo(() => startSlots(day, now), [day, now]);
 
@@ -197,7 +199,7 @@ function ReserveForm({
       return;
     }
     if (!chosen) {
-      setError("W tym terminie nie ma wolnego auta. Zmień godziny lub dzień.");
+      setError("W tym terminie nie ma wolnego auta. Zmień godziny albo zapisz się na listę oczekujących.");
       return;
     }
     if (!validWindow) {
@@ -230,6 +232,34 @@ function ReserveForm({
   }
 
   const chosenName = vehicles.find((v) => v.id === chosen)?.name ?? null;
+  // Wszystkie auta zajęte w wybranym terminie → zamiast rezerwacji lista oczekujących.
+  const noCarFree = busy !== null && chosen === null && validWindow;
+
+  async function joinList() {
+    if (!purpose.trim()) {
+      setError("Podaj cel wyjazdu — trafi do rezerwacji, gdy auto się zwolni.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    const result = await joinWaitlist({
+      vehicle_id: null,
+      start: range.start.toISOString(),
+      end: range.end.toISOString(),
+      purpose: purpose.trim(),
+    });
+    setSubmitting(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    toast.success("Jesteś na liście oczekujących", {
+      description: "Damy znać w aplikacji, gdy któreś auto się zwolni.",
+    });
+    onOpenChange(false);
+    onCreated();
+    void refreshNotifications();
+  }
 
   const summary = `${dayLabel(day, now)} ${minutesLabel(startMin)} – ${
     duration === "multi" ? `${dayLabel(endDay, now)} ` : ""
@@ -438,18 +468,34 @@ function ReserveForm({
       ) : null}
 
       <div className="sticky bottom-0 -mx-4 border-t border-zinc-100 bg-white/95 px-4 pb-1 pt-3 backdrop-blur md:static md:mx-0 md:border-0 md:p-0">
-        <Button
-          size="touch"
-          className="h-14 w-full rounded-2xl text-base"
-          disabled={submitting || busy === null}
-          onClick={() => void submit()}
-        >
-          {submitting
-            ? "Rezerwuję…"
-            : chosenName
-              ? `Zarezerwuj ${chosenName}`
-              : "Zarezerwuj"}
-        </Button>
+        {noCarFree ? (
+          <>
+            <p className="mb-2 text-center text-sm text-zinc-600">
+              Wszystkie auta są zajęte w tym terminie.
+            </p>
+            <Button
+              size="touch"
+              className="h-14 w-full rounded-2xl text-base"
+              disabled={submitting}
+              onClick={() => void joinList()}
+            >
+              {submitting ? "Zapisuję…" : "Powiadom mnie, gdy auto się zwolni"}
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="touch"
+            className="h-14 w-full rounded-2xl text-base"
+            disabled={submitting || busy === null}
+            onClick={() => void submit()}
+          >
+            {submitting
+              ? "Rezerwuję…"
+              : chosenName
+                ? `Zarezerwuj ${chosenName}`
+                : "Zarezerwuj"}
+          </Button>
+        )}
         <p className="mt-2 text-center text-xs text-zinc-400">
           {WORK_HOURS_LABEL} · bez odbioru wygasa po 30 min
         </p>

@@ -6,6 +6,7 @@ import { BottomNav } from "@/components/layout/bottom-nav";
 import { MobileHeader } from "@/components/layout/mobile-header";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { NotificationsProvider } from "@/contexts/notifications-context";
 import { useAuth } from "@/contexts/auth-context";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -37,26 +38,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Od md: zwykła strona — nawigacja w górnym pasku, szersza treść (od lg dwie kolumny).
   if (!isAdmin) {
     return (
-      <div className="flex min-h-dvh flex-col bg-white md:bg-zinc-50">
-        <MobileHeader minimal />
-        <main className="mx-auto w-full max-w-md flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-1 md:max-w-3xl md:px-8 md:pb-12 md:pt-8 lg:max-w-5xl">
-          {children}
-        </main>
-        <BottomNav minimal />
-      </div>
+      <NotificationsProvider>
+        <div className="flex min-h-dvh flex-col bg-white md:bg-zinc-50">
+          <MobileHeader minimal />
+          <main className="mx-auto w-full max-w-md flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-1 md:max-w-3xl md:px-8 md:pb-12 md:pt-8 lg:max-w-5xl">
+            {children}
+          </main>
+          <BottomNav minimal />
+        </div>
+      </NotificationsProvider>
     );
   }
 
   return (
-    <div className="flex min-h-dvh bg-zinc-50">
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <MobileHeader />
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 md:px-8 md:pb-12 md:pt-10">
-          {children}
-        </main>
-        <BottomNav />
+    <NotificationsProvider>
+      <div className="flex min-h-dvh bg-zinc-50">
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <MobileHeader />
+          <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 md:px-8 md:pb-12 md:pt-10">
+            {children}
+          </main>
+          <BottomNav />
+        </div>
       </div>
-    </div>
+    </NotificationsProvider>
   );
 }

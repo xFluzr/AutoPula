@@ -30,7 +30,7 @@ tests/db/                testy reguł bazy (wymagania 1, 3, 4, 5, 7 + godziny pr
 
 ## Uruchomienie lokalne
 
-1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0012), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0013), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
 2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
    ```sql
    SELECT public.set_allowed_email_domain('cepixel.com');
@@ -139,6 +139,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 - **Widok pracownika jak aplikacja mobilna.** Pracownik ma jeden prosty ekran. RWD: telefon (<768 px) jak aplikacja z dolną nawigacją; od 768 px zwykła strona z nawigacją w górnym pasku; od 1024 px dwie kolumny (wyszukiwarka i rezerwacja obok ostatnich celów). Na ekranie: „Dokąd jedziesz?”, ostatnie cele jednym dotknięciem, a gdy ma rezerwację — karta z jedną główną akcją (przepustka / zwrot). Zakładka „Przejazdy” to lista jak historia kursów. Lista floty, harmonogram i statystyki zostają w widoku admina: pracownikowi nie są potrzebne do zarezerwowania auta.
 - **Przepustka dla portiera.** Pełnoekranowy ekran w telefonie: zielony (wydaj kluczyk), pomarańczowy (za wcześnie), czerwony (wygasła). Bez trzeciej roli w systemie.
 - **Godziny wydawania aut.** Wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw), wymuszone triggerem. Serwis bez ograniczeń.
+- **Lista oczekujących z powiadomieniem** (migracja 0013). Gdy w wybranym terminie wszystkie auta są zajęte, formularz zamiast „Zarezerwuj” proponuje „Powiadom mnie, gdy auto się zwolni”; baza odrzuca zapis, jeśli jakieś auto jest wolne, termin minął albo jest poza 8–18. Gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot, skrócenie), trigger zapisuje powiadomienie każdemu, dla kogo auto jest teraz wolne w całym jego terminie. Pracownik rezerwuje z powiadomienia jednym dotknięciem (`claim_waitlist`: pierwsze wolne auto); rezerwacja z formularza też zamyka wpis. Reguła „godziny 8–18” jest teraz jedną funkcją `trip_hours_violation()` dla rezerwacji i listy. Odpowiedź na brak aut z analizy, zamiast zakupu czwartego auta.
 - **Historia zmian rezerwacji** (migracja 0012). Trigger na `reservations` zapisuje w `reservation_events` każdą zmianę: utworzenie, odbiór i zwrot z licznikiem, przedłużenie, zmianę terminu, anulowanie z powodem, wygaśnięcie. Trigger zamiast logowania w aplikacji, bo obejmuje każdą ścieżkę zapisu (RPC, serwis, bezpośredni UPDATE admina). Autor to `auth.uid()` z rolą w chwili zmiany; wygasanie no-show jest oznaczone jako „System”, a nie jako użytkownik, którego zapytanie je uruchomiło. Historię widzi właściciel rezerwacji (dotknięcie przejazdu) i admin (przycisk „Historia”); klient nie może jej dopisać ani zmienić.
 - **Serwis anuluje kolidujące rezerwacje** (migracja 0011). Trigger przy zapisie lub wydłużeniu serwisu ustawia zaplanowanym wyjazdom w tym czasie `cancelled`, `cancelled_by` = admin i powód „Auto w serwisie od–do”, który pracownik widzi na liście wyjazdów. Auta w trasie nie da się wysłać na serwis: zapis jest odrzucany, dopóki wyjazd się nie skończy albo admin go nie anuluje. Przed zapisem admin widzi listę rezerwacji do anulowania.
 - **Testy na prawdziwym Postgresie.** PGlite uruchamia te same migracje co produkcja, bez Dockera, także w GitHub Actions przy każdym pushu.
@@ -156,7 +157,8 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 
 ## Znane ograniczenia
 
-- Brak listy oczekujących z powiadomieniem (mile widziane, poza MVP).
+- Powiadomienia tylko w aplikacji (dzwonek + komunikat po jej otwarciu, odświeżanie co 30 s). Bez e-maila i pusha: wymagałyby zewnętrznej usługi i kluczy.
+- Lista oczekujących powiadamia wszystkich pasujących naraz („kto pierwszy, ten jedzie”), bez czasowej blokady auta dla pierwszej osoby z kolejki — blokada wymagałaby crona do jej zwalniania.
 - Historia zmian obejmuje zmiany od migracji 0012; starsze rezerwacje nie mają wpisów (tabela `reservations` nie zapisywała daty utworzenia).
 - Wygasanie no-show działa bez crona: przy nowej rezerwacji (trigger) i przy odczycie w aplikacji. Do statystyk w czasie rzeczywistym można dodać `pg_cron` co 5 min.
 - Przepustka dla portiera to kontrola wzrokowa; nie zastępuje skrytki na kluczyki.

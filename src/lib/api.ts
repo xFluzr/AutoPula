@@ -6,8 +6,10 @@ import type {
   MonthlyVehicleSummary,
   Profile,
   ReservationEvent,
+  AppNotification,
   ReservationWithMeta,
   Vehicle,
+  WaitlistEntry,
   VehicleWithStatus,
 } from "@/types";
 
@@ -30,8 +32,8 @@ function toMessage(error: PostgrestError): string {
         ? "Brak uprawnień do tej operacji."
         : error.message;
     case "23514":
-      // Reguły z triggerów (enforce_trip_hours, maintenance_cancels_trips) — komunikat po polsku z bazy.
-      for (const prefix of ["trip_hours:", "maintenance:"]) {
+      // Reguły z triggerów i RPC (godziny, serwis, lista oczekujących) — komunikat po polsku z bazy.
+      for (const prefix of ["trip_hours:", "maintenance:", "waitlist:"]) {
         if (error.message.startsWith(prefix)) {
           return error.message.slice(prefix.length).trim();
         }
@@ -431,6 +433,62 @@ export async function fetchReservationHistory(
     ...e,
     actor_name: actor?.full_name ?? null,
   }));
+}
+
+/** Moje aktywne wpisy na liście oczekujących (termin jeszcze nie minął). */
+export async function fetchMyWaitlist(userId: string): Promise<WaitlistEntry[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("waitlist")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("status", "waiting")
+    .gt("wanted_end", new Date().toISOString())
+    .order("wanted_start");
+  return unwrap(data, error);
+}
+
+/** Zapis na listę: baza odrzuci, jeśli w tym terminie jest wolne auto albo już czekasz. */
+export async function joinWaitlist(input: {
+  vehicle_id: string | null;
+  start: string;
+  end: string;
+  purpose: string;
+}): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient().rpc("join_waitlist", {
+    p_vehicle_id: input.vehicle_id,
+    p_start: input.start,
+    p_end: input.end,
+    p_purpose: input.purpose,
+  });
+  return error ? fail(error) : { ok: true };
+}
+
+export async function leaveWaitlist(waitlistId: string): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient().rpc("leave_waitlist", {
+    p_waitlist_id: waitlistId,
+  });
+  return error ? fail(error) : { ok: true };
+}
+
+/** Rezerwacja z listy jednym dotknięciem (pierwsze wolne auto w terminie wpisu). */
+export async function claimWaitlist(waitlistId: string): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient().rpc("claim_waitlist", {
+    p_waitlist_id: waitlistId,
+  });
+  return error ? fail(error) : { ok: true };
+}
+
+export async function fetchNotifications(): Promise<AppNotification[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("notifications")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(30);
+  return unwrap(data, error);
+}
+
+export async function markNotificationsRead(): Promise<void> {
+  await getSupabaseBrowserClient().rpc("mark_notifications_read");
 }
 
 /** @param month w formacie `yyyy-MM` */

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
+import { NotificationsBell } from "@/components/layout/notifications-bell";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -66,30 +67,33 @@ export function MobileHeader({ minimal = false }: { minimal?: boolean }) {
             </nav>
           ) : null}
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label="Konto"
-            className="flex size-9 items-center justify-center rounded-full bg-zinc-900 text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/30"
-          >
-            {initial}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60">
-            <DropdownMenuLabel>
-              <div className="flex flex-col">
-                <span className="truncate">{user?.full_name}</span>
-                <span className="truncate font-normal text-zinc-500">{user?.email}</span>
-                <span className="mt-1 text-xs font-normal text-zinc-400">
-                  {isAdmin ? "Administrator" : "Pracownik"}
-                </span>
-              </div>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => void logout()}>
-              <LogOut className="size-4" />
-              Wyloguj
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex items-center gap-1.5">
+          <NotificationsBell />
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="Konto"
+              className="flex size-9 items-center justify-center rounded-full bg-zinc-900 text-sm font-semibold text-white outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/30"
+            >
+              {initial}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel>
+                <div className="flex flex-col">
+                  <span className="truncate">{user?.full_name}</span>
+                  <span className="truncate font-normal text-zinc-500">{user?.email}</span>
+                  <span className="mt-1 text-xs font-normal text-zinc-400">
+                    {isAdmin ? "Administrator" : "Pracownik"}
+                  </span>
+                </div>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => void logout()}>
+                <LogOut className="size-4" />
+                Wyloguj
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </header>
   );
