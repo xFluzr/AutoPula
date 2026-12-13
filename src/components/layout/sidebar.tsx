@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ClipboardList, LayoutDashboard, LogOut, Shield } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
+import { NotificationsBell } from "@/components/layout/notifications-bell";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/contexts/auth-context";
@@ -22,7 +23,10 @@ export function Sidebar() {
   return (
     <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-zinc-200 bg-white md:flex">
       <div className="px-5 py-5">
-        <Logo />
+        <div className="flex items-center justify-between">
+          <Logo />
+          <NotificationsBell />
+        </div>
         <p className="mt-1.5 text-xs text-zinc-500">Flota służbowa</p>
       </div>
       <nav className="flex flex-1 flex-col gap-1 px-3">

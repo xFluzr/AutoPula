@@ -19,6 +19,35 @@ export type ReservationEventAction =
   | "expired"
   | "changed";
 
+export type WaitlistStatus = "waiting" | "booked" | "cancelled" | "expired";
+
+/** Wpis na liście oczekujących (tabela waitlist). vehicle_id = null: dowolne auto. */
+export interface WaitlistEntry {
+  id: string;
+  user_id: string;
+  vehicle_id: string | null;
+  wanted_start: string;
+  wanted_end: string;
+  purpose: string;
+  status: WaitlistStatus;
+  created_at: string;
+  notified_at: string | null;
+  reservation_id: string | null;
+}
+
+/** Powiadomienie w aplikacji (tabela notifications), np. „zwolniło się auto”. */
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  created_at: string;
+  kind: "slot_free";
+  title: string;
+  body: string;
+  waitlist_id: string | null;
+  vehicle_id: string | null;
+  read_at: string | null;
+}
+
 export type ReservationEventActorRole = "employee" | "admin" | "system";
 
 /** Wpis historii rezerwacji (tabela reservation_events, zapisuje go trigger w bazie). */

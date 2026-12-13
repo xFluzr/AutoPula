@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CalendarPlus, ChevronRight, Clock, Search } from "lucide-react";
+import { BellRing, CalendarPlus, ChevronRight, Clock, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ActiveReservationCard } from "@/components/fleet/active-reservation-card";
 import { DayTimeline } from "@/components/fleet/day-timeline";
@@ -12,6 +12,9 @@ import { VehicleCards } from "@/components/fleet/vehicle-cards";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
+import { useNotifications } from "@/contexts/notifications-context";
+import { formatTime } from "@/lib/format";
+import { dayLabel } from "@/lib/reservation-time";
 import {
   expireNoShows,
   extendReservation,
@@ -25,6 +28,7 @@ import type { ReservationWithMeta, VehicleWithStatus } from "@/types";
 
 export default function DashboardPage() {
   const { user, isAdmin } = useAuth();
+  const { waitlist, version, leave } = useNotifications();
   const [loading, setLoading] = useState(true);
   const [vehicles, setVehicles] = useState<VehicleWithStatus[]>([]);
   const [reservations, setReservations] = useState<ReservationWithMeta[]>([]);
@@ -61,9 +65,10 @@ export default function DashboardPage() {
     }
   }, [user, isAdmin]);
 
+  // version: rezerwacja z powiadomienia (lista oczekujących) — przeładuj kartę i flotę.
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, version]);
 
   const activeVehicle = active?.vehicle ?? null;
   const startKm =
@@ -200,6 +205,34 @@ export default function DashboardPage() {
               </p>
             ) : null}
           </section>
+
+          {waitlist.length > 0 ? (
+            <section aria-labelledby="waitlist-title" className="space-y-2">
+              <h2 id="waitlist-title" className="flex items-center gap-2 text-sm font-semibold text-zinc-500">
+                <BellRing className="size-4" />
+                Czekasz na auto
+              </h2>
+              <ul className="space-y-2">
+                {waitlist.map((w) => (
+                  <li
+                    key={w.id}
+                    className="flex items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-zinc-900">{w.purpose}</p>
+                      <p className="text-sm text-zinc-600">
+                        {dayLabel(new Date(w.wanted_start))}, {formatTime(w.wanted_start)}–{formatTime(w.wanted_end)}
+                      </p>
+                      <p className="text-xs text-amber-800">Damy znać, gdy auto się zwolni.</p>
+                    </div>
+                    <Button variant="ghost" className="h-10 shrink-0 rounded-xl" onClick={() => void leave(w.id)}>
+                      Zrezygnuj
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
 
         {/* Telefon: ostatnie cele tylko bez aktywnej rezerwacji (jeden cel ekranu). Od lg: zawsze, w bocznej karcie. */}
