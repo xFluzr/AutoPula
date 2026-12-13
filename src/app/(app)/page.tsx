@@ -44,6 +44,7 @@ export default function DashboardPage() {
   const [returnOpen, setReturnOpen] = useState(false);
   const [passOpen, setPassOpen] = useState(false);
   const [selected, setSelected] = useState<ReservationWithMeta | null>(null);
+  const [rescheduling, setRescheduling] = useState(false);
 
   const reload = useCallback(async () => {
     if (!user) return;
@@ -119,6 +120,18 @@ export default function DashboardPage() {
         />
       ) : null}
 
+      {user && active ? (
+        <ReserveSheet
+          open={rescheduling}
+          onOpenChange={setRescheduling}
+          userId={user.id}
+          vehicles={vehicles}
+          preferredVehicleId={null}
+          editing={active}
+          onCreated={reload}
+        />
+      ) : null}
+
       {active && activeVehicle ? (
         <>
           <PickupSheet
@@ -173,6 +186,7 @@ export default function DashboardPage() {
               onShowPass={() => setPassOpen(true)}
               onReturn={() => setReturnOpen(true)}
               onExtend={handleExtend}
+              onReschedule={() => setRescheduling(true)}
             />
           ) : null}
 
@@ -310,6 +324,7 @@ export default function DashboardPage() {
             onShowPass={() => setPassOpen(true)}
             onReturn={() => setReturnOpen(true)}
             onExtend={handleExtend}
+            onReschedule={() => setRescheduling(true)}
           />
         </section>
       ) : null}

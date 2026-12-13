@@ -18,6 +18,8 @@ type Props = {
   onShowPass: () => void;
   onReturn: () => void;
   onExtend: (minutes: 30 | 60) => void;
+  /** Zmiana terminu zaplanowanej rezerwacji (przed odbiorem). */
+  onReschedule?: () => void;
   extending?: boolean;
 };
 
@@ -43,6 +45,7 @@ export function ActiveReservationCard({
   onShowPass,
   onReturn,
   onExtend,
+  onReschedule,
   extending,
 }: Props) {
   const now = useNow();
@@ -119,12 +122,26 @@ export function ActiveReservationCard({
         ) : null}
 
         {!inProgress && state.kind === "too_early" ? (
-          <Link
-            href="/my-trips"
-            className="block text-center text-sm font-medium text-zinc-600 underline underline-offset-4"
-          >
-            Zmień lub anuluj
-          </Link>
+          onReschedule ? (
+            <div className="flex items-center gap-2">
+              <Button variant="outline" className="h-11 flex-1 rounded-xl bg-white" onClick={onReschedule}>
+                Zmień termin
+              </Button>
+              <Link
+                href="/my-trips"
+                className="px-3 text-sm font-medium text-zinc-600 underline underline-offset-4"
+              >
+                Anuluj
+              </Link>
+            </div>
+          ) : (
+            <Link
+              href="/my-trips"
+              className="block text-center text-sm font-medium text-zinc-600 underline underline-offset-4"
+            >
+              Zmień lub anuluj
+            </Link>
+          )
         ) : null}
 
         {inProgress ? (

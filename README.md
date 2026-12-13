@@ -85,7 +85,7 @@ Jednorazowo:
 
 ## Funkcje
 
-**Pracownik:** rezerwacja (cel → dzień → godziny → wolne auto, także kilkudniowa), przepustka dla portiera, odbiór i zwrot z licznikiem, przedłużenie o 30/60 min, anulowanie, lista oczekujących z powiadomieniem w aplikacji, historia własnych przejazdów i zmian.
+**Pracownik:** rezerwacja (cel → dzień → godziny → wolne auto, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem (jeśli wolne), przepustka dla portiera, odbiór i zwrot z licznikiem, przedłużenie o 30/60 min, anulowanie, lista oczekujących z powiadomieniem w aplikacji, historia własnych przejazdów i zmian.
 
 **Administrator:** harmonogram floty („Zwolnij auto” po kliknięciu paska), serwis (anuluje kolidujące rezerwacje), raport za tydzień / miesiąc / rok z eksportem CSV, historia zmian każdej rezerwacji, nadawanie roli admina.
 

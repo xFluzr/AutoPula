@@ -4,11 +4,19 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { CalendarDays, Check, MapPin } from "lucide-react";
 import { toast } from "sonner";
+import { FreeHours } from "@/components/fleet/free-hours";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNotifications } from "@/contexts/notifications-context";
-import { createReservation, fetchBusySlots, joinWaitlist, type BusySlot } from "@/lib/api";
+import {
+  createReservation,
+  fetchBusySlots,
+  joinWaitlist,
+  rescheduleReservation,
+  type BusySlot,
+} from "@/lib/api";
+import { daySlots } from "@/lib/free-slots";
 import { COMMON_PURPOSES } from "@/lib/purposes";
 import { formatTime } from "@/lib/format";
 import {
@@ -26,19 +34,62 @@ import {
 import { scrollInputIntoView } from "@/hooks/use-visual-viewport";
 import { vehicleImageSrc } from "@/lib/vehicle-images";
 import { cn } from "@/lib/utils";
-import type { Vehicle } from "@/types";
+import type { ReservationWithMeta, Vehicle } from "@/types";
 
+type DurationOption = { id: string; label: string; minutes: number | null };
 
-const DURATIONS = [
+const BASE_DURATIONS: DurationOption[] = [
   { id: "1h", label: "1 h", minutes: 60 },
   { id: "2h", label: "2 h", minutes: 120 },
   { id: "4h", label: "4 h", minutes: 240 },
   { id: "eod", label: "Do 18:00", minutes: null },
   { id: "multi", label: "Kilka dni", minutes: null },
-] as const;
-type DurationId = (typeof DURATIONS)[number]["id"];
+];
 
 const DAY_END = WORK_END_HOUR * 60;
+
+const minutesOfDay = (d: Date) => d.getHours() * 60 + d.getMinutes();
+
+/** Stan formularza: nowa rezerwacja albo — przy zmianie terminu — obecny termin rezerwacji. */
+function initialState(editing: ReservationWithMeta | null | undefined, days: Date[], now: Date) {
+  const fallback = {
+    day: days[0],
+    startMin: startSlots(days[0], now)[0],
+    duration: "2h",
+    endDay: days[1] ?? days[0],
+    endMin: DAY_END,
+    custom: null as DurationOption | null,
+  };
+  if (!editing) return fallback;
+
+  const start = new Date(editing.planned_start);
+  const end = new Date(editing.planned_end);
+  const day = days.find((d) => isSameLocalDay(d, start)) ?? days[0];
+  const slots = startSlots(day, now);
+  const startMin = slots.includes(minutesOfDay(start)) ? minutesOfDay(start) : slots[0];
+
+  if (!isSameLocalDay(start, end)) {
+    return {
+      ...fallback,
+      day,
+      startMin,
+      duration: "multi",
+      endDay: days.find((d) => isSameLocalDay(d, end)) ?? days.find((d) => d > day) ?? fallback.endDay,
+      endMin: minutesOfDay(end),
+    };
+  }
+  const length = minutesOfDay(end) - minutesOfDay(start);
+  if (minutesOfDay(end) === DAY_END) return { ...fallback, day, startMin, duration: "eod" };
+  const base = BASE_DURATIONS.find((d) => d.minutes === length);
+  if (base) return { ...fallback, day, startMin, duration: base.id };
+  // Długość spoza przycisków (np. 3 h) — dodatkowy przycisk „jak teraz”.
+  const custom = {
+    id: "orig",
+    label: `${(length / 60).toLocaleString("pl-PL")} h`,
+    minutes: length,
+  };
+  return { ...fallback, day, startMin, duration: custom.id, custom };
+}
 
 type Props = {
   open: boolean;
@@ -51,6 +102,8 @@ type Props = {
   initialPurpose?: string;
   /** Podpowiedzi celu pod polem; domyślnie najczęstsze z arkusza. */
   purposeHints?: string[];
+  /** Zmiana terminu tej rezerwacji zamiast nowej rezerwacji. */
+  editing?: ReservationWithMeta | null;
   onCreated: () => void;
 };
 
@@ -109,19 +162,25 @@ function ReserveForm({
   preferredVehicleId,
   initialPurpose = "",
   purposeHints = COMMON_PURPOSES,
+  editing,
   onCreated,
   onOpenChange,
 }: Omit<Props, "open">) {
   const [now] = useState(() => new Date());
   const days = useMemo(() => upcomingWorkdays(10, now), [now]);
+  const [init] = useState(() => initialState(editing, days, now));
+  const durations = useMemo(
+    () => (init.custom ? [init.custom, ...BASE_DURATIONS] : BASE_DURATIONS),
+    [init],
+  );
 
-  const [day, setDay] = useState<Date>(() => days[0]);
-  const [startMin, setStartMin] = useState<number>(() => startSlots(days[0], now)[0]);
-  const [duration, setDuration] = useState<DurationId>("2h");
-  const [endDay, setEndDay] = useState<Date>(() => days[1] ?? days[0]);
-  const [endMin, setEndMin] = useState<number>(DAY_END);
-  const [purpose, setPurpose] = useState(initialPurpose);
-  const [vehicleId, setVehicleId] = useState<string | null>(preferredVehicleId);
+  const [day, setDay] = useState<Date>(init.day);
+  const [startMin, setStartMin] = useState<number>(init.startMin);
+  const [duration, setDuration] = useState<string>(init.duration);
+  const [endDay, setEndDay] = useState<Date>(init.endDay);
+  const [endMin, setEndMin] = useState<number>(init.endMin);
+  const [purpose, setPurpose] = useState(editing?.purpose ?? initialPurpose);
+  const [vehicleId, setVehicleId] = useState<string | null>(editing?.vehicle_id ?? preferredVehicleId);
   const [busy, setBusy] = useState<BusySlot[] | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -138,11 +197,11 @@ function ReserveForm({
     } else if (duration === "eod") {
       end = atMinutes(day, DAY_END);
     } else {
-      const minutes = DURATIONS.find((d) => d.id === duration)?.minutes ?? 60;
+      const minutes = durations.find((d) => d.id === duration)?.minutes ?? 60;
       end = atMinutes(day, Math.min(startMin + minutes, DAY_END));
     }
     return { start, end };
-  }, [day, startMin, duration, endDay, endMin]);
+  }, [day, startMin, duration, endDay, endMin, durations]);
 
   // Zajętość wszystkich aut na najbliższe dwa tygodnie — raz przy otwarciu.
   useEffect(() => {
@@ -157,12 +216,32 @@ function ReserveForm({
     };
   }, [days, now]);
 
+  // Przy zmianie terminu własna rezerwacja nie zajmuje auta.
+  const others = useMemo(
+    () => (busy === null ? null : busy.filter((b) => b.id !== editing?.id)),
+    [busy, editing],
+  );
+  const vehicleIds = useMemo(() => vehicles.map((v) => v.id), [vehicles]);
+  const slots = useMemo(
+    () => (others === null ? null : daySlots(day, vehicleIds, others, now)),
+    [day, vehicleIds, others, now],
+  );
+  // Dni bez żadnej wolnej półgodziny — kropka na przycisku dnia.
+  const fullDays = useMemo(() => {
+    if (others === null) return new Set<string>();
+    return new Set(
+      days
+        .filter((d) => daySlots(d, vehicleIds, others, now).every((s) => s.past || s.free === 0))
+        .map((d) => d.toDateString()),
+    );
+  }, [days, vehicleIds, others, now]);
+
   const availability = useMemo(() => {
     const s = range.start.getTime();
     const e = range.end.getTime();
     return new Map(
       vehicles.map((v) => {
-        const conflict = (busy ?? []).find(
+        const conflict = (others ?? []).find(
           (b) =>
             b.vehicle_id === v.id &&
             new Date(b.planned_start).getTime() < e &&
@@ -171,7 +250,7 @@ function ReserveForm({
         return [v.id, conflict ?? null] as const;
       }),
     );
-  }, [vehicles, busy, range]);
+  }, [vehicles, others, range]);
 
   // Wybrane auto przestało być wolne → podpowiedz pierwsze wolne.
   const chosen =
@@ -208,6 +287,25 @@ function ReserveForm({
     }
     setSubmitting(true);
     setError(null);
+    if (editing) {
+      const moved = await rescheduleReservation({
+        id: editing.id,
+        vehicle_id: chosen,
+        planned_start: range.start.toISOString(),
+        planned_end: range.end.toISOString(),
+      });
+      setSubmitting(false);
+      if (!moved.ok) {
+        setError(moved.error);
+        return;
+      }
+      toast.success("Termin zmieniony", {
+        description: `${vehicles.find((v) => v.id === chosen)?.name ?? "Auto"} · ${dayLabel(day, now)}, ${formatTime(range.start.toISOString())}–${formatTime(range.end.toISOString())}`,
+      });
+      onOpenChange(false);
+      onCreated();
+      return;
+    }
     const result = await createReservation({
       vehicle_id: chosen,
       user_id: userId,
@@ -234,6 +332,11 @@ function ReserveForm({
   const chosenName = vehicles.find((v) => v.id === chosen)?.name ?? null;
   // Wszystkie auta zajęte w wybranym terminie → zamiast rezerwacji lista oczekujących.
   const noCarFree = busy !== null && chosen === null && validWindow;
+  const unchanged =
+    Boolean(editing) &&
+    chosen === editing?.vehicle_id &&
+    range.start.getTime() === new Date(editing?.planned_start ?? 0).getTime() &&
+    range.end.getTime() === new Date(editing?.planned_end ?? 0).getTime();
 
   async function joinList() {
     if (!purpose.trim()) {
@@ -267,42 +370,52 @@ function ReserveForm({
 
   return (
     <div className="space-y-6">
-      <Section title="Dokąd?">
-        <div className="relative">
-          <MapPin className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-zinc-500" />
-          <Input
-            value={purpose}
-            onChange={(e) => {
-              setPurpose(e.target.value);
-              setError(null);
-            }}
-            onFocus={(e) => scrollInputIntoView(e.currentTarget)}
-            placeholder="Cel wyjazdu, np. klient w Tarnowie"
-            enterKeyHint="done"
-            className="h-14 rounded-2xl border-0 bg-zinc-100 pl-10 text-base font-medium"
-          />
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {purposeHints.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => {
-                setPurpose(p);
+      {editing ? (
+        <p className="flex items-center gap-2 rounded-2xl bg-zinc-100 px-4 py-3 text-base font-medium text-zinc-900">
+          <MapPin className="size-5 text-zinc-500" />
+          {editing.purpose}
+        </p>
+      ) : (
+        <>
+        <Section title="Dokąd?">
+          <div className="relative">
+            <MapPin className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-zinc-500" />
+            <Input
+              value={purpose}
+              onChange={(e) => {
+                setPurpose(e.target.value);
                 setError(null);
               }}
-              className={cn(
-                "rounded-full border px-3.5 py-2 text-sm font-medium transition-colors",
-                purpose === p
-                  ? "border-zinc-900 bg-zinc-900 text-white"
-                  : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
-              )}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      </Section>
+              onFocus={(e) => scrollInputIntoView(e.currentTarget)}
+              placeholder="Cel wyjazdu, np. klient w Tarnowie"
+              enterKeyHint="done"
+              className="h-14 rounded-2xl border-0 bg-zinc-100 pl-10 text-base font-medium"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {purposeHints.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => {
+                  setPurpose(p);
+                  setError(null);
+                }}
+                className={cn(
+                  "rounded-full border px-3.5 py-2 text-sm font-medium transition-colors",
+                  purpose === p
+                    ? "border-zinc-900 bg-zinc-900 text-white"
+                    : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50",
+                )}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </Section>
+
+        </>
+      )}
 
       <Section title="Kiedy">
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
@@ -311,9 +424,15 @@ function ReserveForm({
               key={d.toISOString()}
               active={isSameLocalDay(d, day)}
               onClick={() => pickDay(d)}
-              className="min-w-[4.75rem]"
+              className="relative min-w-[4.75rem]"
             >
               {dayLabel(d, now)}
+              {fullDays.has(d.toDateString()) ? (
+                <span
+                  className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-rose-500"
+                  title="Brak wolnego auta"
+                />
+              ) : null}
             </Chip>
           ))}
         </div>
@@ -335,11 +454,24 @@ function ReserveForm({
             ))}
           </select>
         </label>
+        <FreeHours
+          slots={slots}
+          total={vehicles.length}
+          selected={
+            duration === "multi"
+              ? { from: startMin, to: DAY_END }
+              : { from: startMin, to: minutesOfDay(range.end) || DAY_END }
+          }
+          onPick={(m) => {
+            if (starts.includes(m)) setStartMin(m);
+            setError(null);
+          }}
+        />
       </Section>
 
       <Section title="Na jak długo">
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-          {DURATIONS.map((d) => {
+          {durations.map((d) => {
             const fits =
               d.minutes == null || startMin + d.minutes <= DAY_END || d.id === "1h";
             return (
@@ -468,7 +600,23 @@ function ReserveForm({
       ) : null}
 
       <div className="sticky bottom-0 -mx-4 border-t border-zinc-100 bg-white/95 px-4 pb-1 pt-3 backdrop-blur md:static md:mx-0 md:border-0 md:p-0">
-        {noCarFree ? (
+        {editing ? (
+          <>
+            {noCarFree ? (
+              <p className="mb-2 text-center text-sm text-zinc-600">
+                W tym terminie nie ma wolnego auta — wybierz inną godzinę (zielone na pasku).
+              </p>
+            ) : null}
+            <Button
+              size="touch"
+              className="h-14 w-full rounded-2xl text-base"
+              disabled={submitting || busy === null || noCarFree || unchanged}
+              onClick={() => void submit()}
+            >
+              {submitting ? "Zapisuję…" : unchanged ? "Wybierz nowy termin" : "Zmień termin"}
+            </Button>
+          </>
+        ) : noCarFree ? (
           <>
             <p className="mb-2 text-center text-sm text-zinc-600">
               Wszystkie auta są zajęte w tym terminie.
@@ -509,12 +657,12 @@ export function ReserveSheet({ open, ...rest }: Props) {
     <ResponsiveSheet
       open={open}
       onOpenChange={rest.onOpenChange}
-      title="Nowa rezerwacja"
+      title={rest.editing ? "Zmień termin" : "Nowa rezerwacja"}
       className="sm:max-w-lg md:max-h-[90dvh] md:overflow-y-auto"
     >
       {open ? (
         <ReserveForm
-          key={`${rest.preferredVehicleId ?? "any"}:${rest.initialPurpose ?? ""}`}
+          key={`${rest.editing?.id ?? "new"}:${rest.preferredVehicleId ?? "any"}:${rest.initialPurpose ?? ""}`}
           {...rest}
         />
       ) : null}

@@ -236,6 +236,7 @@ export async function fetchActiveReservation(
 }
 
 export type BusySlot = {
+  id: string;
   vehicle_id: string;
   type: "trip" | "maintenance";
   planned_start: string;
@@ -246,7 +247,7 @@ export type BusySlot = {
 export async function fetchBusySlots(fromIso: string, toIso: string): Promise<BusySlot[]> {
   const { data, error } = await getSupabaseBrowserClient()
     .from("reservations")
-    .select("vehicle_id, type, planned_start, effective_end")
+    .select("id, vehicle_id, type, planned_start, effective_end")
     .in("status", ["booked", "in_progress"])
     .lt("planned_start", toIso)
     .gt("effective_end", fromIso)
@@ -344,6 +345,28 @@ export async function createReservation(input: {
     .single();
   if (error) return fail(error);
   return { ok: true, id: data.id };
+}
+
+/**
+ * Zmiana terminu (i opcjonalnie auta) zaplanowanej rezerwacji — właściciel albo admin.
+ * Kolizję (23P01), godziny 8–18 i historię pilnuje baza.
+ */
+export async function rescheduleReservation(input: {
+  id: string;
+  planned_start: string;
+  planned_end: string;
+  vehicle_id: string;
+}): Promise<Result> {
+  if (new Date(input.planned_end) <= new Date(input.planned_start)) {
+    return { ok: false, error: "Koniec musi być późniejszy niż początek." };
+  }
+  const { error } = await getSupabaseBrowserClient().rpc("reschedule_reservation", {
+    p_reservation_id: input.id,
+    p_start: input.planned_start,
+    p_end: input.planned_end,
+    p_vehicle_id: input.vehicle_id,
+  });
+  return error ? fail(error) : { ok: true };
 }
 
 export async function pickupVehicle(

@@ -213,6 +213,10 @@ export type Database = {
         Args: { p_reservation_id: string; p_minutes: number };
         Returns: undefined;
       };
+      reschedule_reservation: {
+        Args: { p_reservation_id: string; p_start: string; p_end: string; p_vehicle_id: string | null };
+        Returns: undefined;
+      };
       cancel_reservation: {
         Args: { p_reservation_id: string; p_reason: string };
         Returns: undefined;
