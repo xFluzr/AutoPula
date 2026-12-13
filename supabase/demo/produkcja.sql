@@ -4,7 +4,9 @@
 --
 -- Co robi:
 -- 1. Usuwa konta demo @firma.pl z seeda razem z ich rezerwacjami i przejazdami.
--- 2. Zakłada konta demo na domenach firmy (cepixel.com, jobiren.com) z prefiksem "demo.".
+-- 2. Zakłada konta demo na domenie firmy (jakubjaszcz.pl) z prefiksem "demo.".
+--    Konta demo z wcześniejszej wersji skryptu (cepixel.com, jobiren.com) przenosi na nią,
+--    razem z ich historią.
 --    Prefiks jest celowy: Supabase łączy konta po adresie e-mail, więc demo na adresie
 --    prawdziwej osoby oddałoby jej to konto przy logowaniu przez Google. Z tego samego
 --    powodu żadne konto demo nie jest adminem. Konta nie mają hasła ani tożsamości Google.
@@ -39,18 +41,26 @@ DELETE FROM public.allowed_email_domains WHERE domain = 'firma.pl';
 -- 2. Nowe konta demo ------------------------------------------------------------------
 CREATE TEMP TABLE demo_users (n int, id uuid, email text, full_name text) ON COMMIT DROP;
 INSERT INTO demo_users VALUES
-  (1, '22222222-0000-0000-0000-000000000001', 'demo.anna@cepixel.com',   'Anna K.'),
-  (2, '22222222-0000-0000-0000-000000000002', 'demo.piotr@jobiren.com',  'Piotr M.'),
-  (4, '22222222-0000-0000-0000-000000000004', 'demo.marek@jobiren.com',  'Marek W.'),
-  (5, '22222222-0000-0000-0000-000000000005', 'demo.tomasz@cepixel.com', 'Tomasz R.'),
-  (6, '22222222-0000-0000-0000-000000000006', 'demo.ewa@jobiren.com',    'Ewa S.'),
-  (7, '22222222-0000-0000-0000-000000000007', 'demo.kasia@cepixel.com',  'Kasia L.');
+  (1, '22222222-0000-0000-0000-000000000001', 'demo.anna@jakubjaszcz.pl',   'Anna K.'),
+  (2, '22222222-0000-0000-0000-000000000002', 'demo.piotr@jakubjaszcz.pl',  'Piotr M.'),
+  (4, '22222222-0000-0000-0000-000000000004', 'demo.marek@jakubjaszcz.pl',  'Marek W.'),
+  (5, '22222222-0000-0000-0000-000000000005', 'demo.tomasz@jakubjaszcz.pl', 'Tomasz R.'),
+  (6, '22222222-0000-0000-0000-000000000006', 'demo.ewa@jakubjaszcz.pl',    'Ewa S.'),
+  (7, '22222222-0000-0000-0000-000000000007', 'demo.kasia@jakubjaszcz.pl',  'Kasia L.');
 
 -- Trigger on_auth_user_created wpuszcza tylko dozwolone domeny: na czas skryptu dopuszczamy
--- obie, a dodane tylko na chwilę usuwamy na końcu bloku.
+-- domenę kont demo, a jeśli była dodana tylko na chwilę, usuwamy ją na końcu bloku.
 CREATE TEMP TABLE had_domains ON COMMIT DROP AS SELECT domain FROM public.allowed_email_domains;
-INSERT INTO public.allowed_email_domains (domain) VALUES ('cepixel.com'), ('jobiren.com')
+INSERT INTO public.allowed_email_domains (domain) VALUES ('jakubjaszcz.pl')
 ON CONFLICT DO NOTHING;
+
+-- Konta demo z poprzedniej wersji skryptu (te same id, inna domena): nowy adres, historia zostaje.
+UPDATE auth.users u SET email = d.email, updated_at = now()
+  FROM demo_users d
+ WHERE u.id = d.id AND u.email <> d.email;
+UPDATE public.profiles p SET email = d.email
+  FROM demo_users d
+ WHERE p.id = d.id AND p.email <> d.email;
 
 INSERT INTO auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,

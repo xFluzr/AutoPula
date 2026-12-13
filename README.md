@@ -79,7 +79,7 @@ Automatyczne deploye Vercela z gita są wyłączone w `vercel.json`, żeby produ
 
 | Nazwa | Rodzaj | Skąd wziąć |
 |-------|--------|------------|
-| `ALLOWED_EMAIL_DOMAIN` | Variable | Domeny firmy po przecinku, np. `cepixel.com,jobiren.com` |
+| `ALLOWED_EMAIL_DOMAIN` | Variable | Domeny firmy po przecinku; na produkcji `jakubjaszcz.pl` |
 | `NEXT_PUBLIC_SUPABASE_URL` | Variable | Supabase → Project Settings → Data API → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Secret | Supabase → Project Settings → API Keys → publishable / anon (**nie** `service_role`) |
 | `SUPABASE_DB_URL` | Secret | Supabase → Connect → Session pooler → URI (z hasłem bazy). Potrzebny do migracji i ustawienia domen |
@@ -116,11 +116,15 @@ Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase
 - Zaplanowany tydzień 14–18.12.2026 w tym samym układzie co listopad (12 rezerwacji `booked`, w tym całodniowe „na wszelki wypadek”). Konta demo nikt nie odbiera, więc 30 min po starcie każda rezerwacja wygasa i auto wraca do puli: tak widać regułę no-show w działaniu.
 - Seed jest idempotentny; historia nie jest dodawana do bazy, w której auta mają już inny stan licznika.
 
-**Produkcja: `supabase/demo/produkcja.sql`** (raz, ręcznie w SQL Editor; nie jest migracją). Usuwa konta `@firma.pl` z seeda i zakłada konta demo na domenach firmy z prefiksem `demo.` (np. `demo.anna@cepixel.com`): prefiks chroni przed przejęciem konta przez prawdziwą osobę o tym samym adresie, a żadne konto demo nie jest adminem. Dogrywa listopad 16–20.11 z zadania oraz dwa tygodnie grudnia do testowania wszystkich funkcji: 7–11.12 (zakończone, spóźniony zwrot, kilkudniowy, anulowany, no-show, serwis) i 14–18.12 (zaplanowane, 15.12 wszystkie auta zajęte, kilkudniowy, serwis). Prawdziwych rezerwacji nie rusza (kolidujące demo pomija), liczniki aut tylko podnosi. Pokryty testem.
+**Produkcja: `supabase/demo/produkcja.sql`** (raz, ręcznie w SQL Editor; nie jest migracją). Usuwa konta `@firma.pl` z seeda i zakłada konta demo na domenie firmy z prefiksem `demo.` (np. `demo.anna@jakubjaszcz.pl`; konta demo z wcześniejszej wersji na `cepixel.com`/`jobiren.com` przenosi na nią razem z historią): prefiks chroni przed przejęciem konta przez prawdziwą osobę o tym samym adresie, a żadne konto demo nie jest adminem. Dogrywa listopad 16–20.11 z zadania oraz dwa tygodnie grudnia do testowania wszystkich funkcji: 7–11.12 (zakończone, spóźniony zwrot, kilkudniowy, anulowany, no-show, serwis) i 14–18.12 (zaplanowane, 15.12 wszystkie auta zajęte, kilkudniowy, serwis). Prawdziwych rezerwacji nie rusza (kolidujące demo pomija), liczniki aut tylko podnosi. Uruchom go po nadaniu ról adminów: serwis demo zapisuje się na pierwszego admina. Pokryty testem.
 
 ## Dostęp dla rekrutacji
 
-Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixel.com`, na czas prac także `gmail.com`. Konto testowe administratora: _(uzupełnij adres)_.
+Dostęp mają wyłącznie konta Google z domeny `jakubjaszcz.pl` (`ALLOWED_EMAIL_DOMAIN`); konto spoza niej nie zostanie założone, a już istniejące jest wylogowywane przy każdym żądaniu.
+
+Konta testowe (Google Workspace, hasła przekazane osobno): `pracownik1@jakubjaszcz.pl` i `pracownik2@jakubjaszcz.pl`, oba z rolą administratora. Administrator ma też widok pracownika (Start, Moje przejazdy), więc jednym kontem sprawdzisz rezerwację, a drugim listę oczekujących i powiadomienia.
+
+Zmiana domeny nie usuwa kont: rezerwacje, przejazdy i raporty zostają, a konta spoza domeny po prostu tracą dostęp.
 
 ## Role
 

@@ -601,8 +601,8 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
   test("usuwa konta firma.pl, zakłada demo bez admina, nie rusza prawdziwych danych; idempotentny", async () => {
     // Stan jak na produkcji: seed bez historii, prawdziwy admin, auta już jeździły,
     // prawdziwa rezerwacja na Octavię 15.12 (koliduje z demo).
-    await db.query("UPDATE auth.users SET email = 'szef@cepixel.com' WHERE id = $1", [ADMIN]);
-    await db.query("UPDATE profiles SET email = 'szef@cepixel.com' WHERE id = $1", [ADMIN]);
+    await db.query("UPDATE auth.users SET email = 'szef@jakubjaszcz.pl' WHERE id = $1", [ADMIN]);
+    await db.query("UPDATE profiles SET email = 'szef@jakubjaszcz.pl' WHERE id = $1", [ADMIN]);
     await db.query("UPDATE vehicles SET current_odometer_km = 47000 WHERE id = $1", [CAR]);
     const real = (
       await db.query(
@@ -612,7 +612,7 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
       )
     ).rows[0].id;
     // Domeny jak na produkcji (bez firma.pl) — skrypt ma ich nie zmienić.
-    await db.query("SELECT set_allowed_email_domain('jobiren.com')");
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
     const domains = await one("SELECT array_agg(domain ORDER BY domain) AS d FROM allowed_email_domains");
 
     await db.exec(script);
@@ -625,6 +625,12 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
     );
     assert.deepEqual(demo, { n: 6, admins: 0 });
     assert.equal((await one("SELECT role FROM profiles WHERE id = $1", [ADMIN])).role, "admin");
+    // Konta demo w domenie firmy, w auth.users i w profilu.
+    const onDomain = await one(
+      `SELECT count(*)::int AS n FROM profiles p JOIN auth.users u USING (id)
+        WHERE p.email LIKE 'demo.%@jakubjaszcz.pl' AND u.email = p.email`,
+    );
+    assert.equal(onDomain.n, 6);
 
     // Listopad z zadania: 12 wyjazdów, 1521 km.
     const nov = await one(
@@ -675,6 +681,31 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
     assert.equal(
       (await one("SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_trip_logs_odometer_start'")).tgenabled,
       "O",
+    );
+  });
+
+  test("konta demo z poprzedniej domeny (cepixel/jobiren) przechodzą na nową z całą historią", async () => {
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
+    // Stan po starej wersji skryptu: te same id, adresy w innej domenie.
+    await db.exec(script.replaceAll("jakubjaszcz.pl", "cepixel.com"));
+    const before = await one(
+      `SELECT count(*)::int AS res FROM reservations WHERE user_id::text LIKE '22222222-%'`,
+    );
+    assert.ok(before.res > 0);
+
+    await db.exec(script);
+
+    const after = await one(
+      `SELECT (SELECT count(*)::int FROM auth.users WHERE id::text LIKE '22222222-%') AS users,
+              (SELECT count(*)::int FROM profiles WHERE email LIKE 'demo.%@cepixel.com') AS old_profiles,
+              (SELECT count(*)::int FROM auth.users WHERE email LIKE 'demo.%@cepixel.com') AS old_auth,
+              (SELECT count(*)::int FROM profiles WHERE email LIKE 'demo.%@jakubjaszcz.pl') AS new_profiles,
+              (SELECT count(*)::int FROM reservations WHERE user_id::text LIKE '22222222-%') AS res`,
+    );
+    assert.deepEqual(after, { users: 6, old_profiles: 0, old_auth: 0, new_profiles: 6, res: before.res });
+    assert.deepEqual(
+      (await one("SELECT array_agg(domain ORDER BY domain) AS d FROM allowed_email_domains")).d,
+      ["jakubjaszcz.pl"],
     );
   });
 });
