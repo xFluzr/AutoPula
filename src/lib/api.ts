@@ -111,6 +111,24 @@ export async function fetchProfile(userId: string): Promise<Profile | null> {
   return data;
 }
 
+/** Wszyscy użytkownicy (RLS: tylko admin widzi cudze profile), alfabetycznie. */
+export async function fetchUsers(): Promise<Profile[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("profiles")
+    .select("*")
+    .order("full_name");
+  return unwrap(data, error);
+}
+
+/** Nadanie / odebranie roli admina. Zasady (nie sobie, nie kontu demo) pilnuje baza. */
+export async function setUserRole(userId: string, role: "employee" | "admin"): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient().rpc("set_user_role", {
+    p_user_id: userId,
+    p_role: role,
+  });
+  return error ? fail(error) : { ok: true };
+}
+
 export async function fetchVehicles(): Promise<Vehicle[]> {
   const [vehicles, odometers] = await Promise.all([
     getSupabaseBrowserClient()

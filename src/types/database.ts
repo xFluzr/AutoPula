@@ -21,6 +21,8 @@ type ProfileRow = {
   full_name: string;
   role: Role;
   created_at: string;
+  role_changed_at: string | null;
+  role_changed_by: string | null;
 };
 
 type VehicleRow = {
@@ -74,8 +76,8 @@ export type Database = {
     Tables: {
       profiles: {
         Row: ProfileRow;
-        Insert: Omit<ProfileRow, "role" | "created_at"> &
-          Partial<Pick<ProfileRow, "role" | "created_at">>;
+        Insert: Omit<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by"> &
+          Partial<Pick<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by">>;
         Update: Partial<ProfileRow>;
         Relationships: [];
       };
@@ -187,6 +189,10 @@ export type Database = {
     Views: Record<never, never>;
     Functions: {
       is_admin: { Args: Record<never, never>; Returns: boolean };
+      set_user_role: {
+        Args: { p_user_id: string; p_role: "employee" | "admin" };
+        Returns: undefined;
+      };
       expire_no_shows: {
         Args: Record<never, never>;
         Returns: number;

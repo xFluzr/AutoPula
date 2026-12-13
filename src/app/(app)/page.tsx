@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, CalendarPlus, ChevronRight, Clock, Search } from "lucide-react";
 import { toast } from "sonner";
+import { ReservationDetailsSheet } from "@/components/admin/reservation-details-sheet";
 import { ActiveReservationCard } from "@/components/fleet/active-reservation-card";
 import { DayTimeline } from "@/components/fleet/day-timeline";
 import { KeyPass } from "@/components/fleet/key-pass";
@@ -42,6 +43,7 @@ export default function DashboardPage() {
   const [pickupOpen, setPickupOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [passOpen, setPassOpen] = useState(false);
+  const [selected, setSelected] = useState<ReservationWithMeta | null>(null);
 
   const reload = useCallback(async () => {
     if (!user) return;
@@ -339,8 +341,22 @@ export default function DashboardPage() {
             </h2>
             <p className="text-xs text-zinc-400">Widoczny dla administratora · 8:00–18:00</p>
           </div>
-          <DayTimeline reservations={reservations} vehicles={vehicles} loading={loading} />
+          <DayTimeline
+            reservations={reservations}
+            vehicles={vehicles}
+            loading={loading}
+            onSelect={setSelected}
+          />
         </section>
+      ) : null}
+
+      {isAdmin && user ? (
+        <ReservationDetailsSheet
+          reservation={selected}
+          viewerId={user.id}
+          onClose={() => setSelected(null)}
+          onChanged={reload}
+        />
       ) : null}
 
       {sheets}

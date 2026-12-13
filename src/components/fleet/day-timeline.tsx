@@ -31,9 +31,11 @@ type Props = {
   reservations: ReservationWithMeta[];
   vehicles: Vehicle[];
   loading?: boolean;
+  /** Kliknięcie paska (np. admin: szczegóły i zwolnienie auta). Bez tego paski są tylko podglądem. */
+  onSelect?: (reservation: ReservationWithMeta) => void;
 };
 
-export function DayTimeline({ reservations, vehicles, loading }: Props) {
+export function DayTimeline({ reservations, vehicles, loading, onSelect }: Props) {
   const [day, setDay] = useState(() => startOfDay(new Date()));
   const [open, setOpen] = useState(false);
 
@@ -133,25 +135,34 @@ export function DayTimeline({ reservations, vehicles, loading }: Props) {
                         const user = r.user;
                         const pos = position(r);
                         const isMaint = r.type === "maintenance";
-                        return (
-                          <div
+                        const label = isMaint ? "Serwis" : user?.full_name ?? "Rezerwacja";
+                        const title = `${label} · ${r.purpose} · ${format(parseISO(r.planned_start), "HH:mm")}–${format(parseISO(r.effective_end), "HH:mm")}`;
+                        const className = cn(
+                          "absolute top-1 bottom-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[10px] font-medium leading-tight",
+                          isMaint
+                            ? "bg-rose-100 text-rose-900 ring-1 ring-rose-200"
+                            : r.status === "in_progress"
+                              ? "bg-amber-100 text-amber-950 ring-1 ring-amber-200"
+                              : "bg-zinc-800 text-white",
+                          onSelect &&
+                            "cursor-pointer transition hover:z-10 hover:ring-2 hover:ring-zinc-900/40 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
+                        );
+                        const content = <span className="block truncate">{label}</span>;
+                        return onSelect ? (
+                          <button
                             key={r.id}
-                            title={`${user?.full_name ?? "—"} · ${r.purpose}`}
-                            className={cn(
-                              "absolute top-1 bottom-1 overflow-hidden rounded-md px-1.5 py-0.5 text-[10px] font-medium leading-tight",
-                              isMaint
-                                ? "bg-rose-100 text-rose-900 ring-1 ring-rose-200"
-                                : r.status === "in_progress"
-                                  ? "bg-amber-100 text-amber-950 ring-1 ring-amber-200"
-                                  : "bg-zinc-800 text-white",
-                            )}
+                            type="button"
+                            title={title}
+                            aria-label={`${title} — szczegóły i zwolnienie auta`}
+                            className={className}
                             style={pos}
+                            onClick={() => onSelect(r)}
                           >
-                            <span className="block truncate">
-                              {isMaint
-                                ? "Serwis"
-                                : user?.full_name ?? "Rezerwacja"}
-                            </span>
+                            {content}
+                          </button>
+                        ) : (
+                          <div key={r.id} title={title} className={className} style={pos}>
+                            {content}
                           </div>
                         );
                       })}
@@ -161,7 +172,9 @@ export function DayTimeline({ reservations, vehicles, loading }: Props) {
               })}
             </div>
             <p className="mt-3 text-xs text-zinc-400">
-              Widoczna zajętość 8:00–18:00. Stany liczników innych osób są ukryte.
+              {onSelect
+                ? "Kliknij pasek, aby zobaczyć szczegóły i zwolnić auto. Widoczne 8:00–18:00."
+                : "Widoczna zajętość 8:00–18:00. Stany liczników innych osób są ukryte."}
             </p>
           </div>
         </div>

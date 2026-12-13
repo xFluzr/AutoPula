@@ -76,6 +76,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 16 | Rezerwacja na jutro założona dziś wieczorem | Dozwolona: rezerwować można o każdej porze, termin musi mieścić się w pn–pt 8–18. Odbiór najwcześniej 15 min przed startem (RPC), więc nie da się wejść w cudzy przedział |
 | 17 | Spór „kto anulował / przedłużył?” | Historia zmian rezerwacji w bazie (trigger): kto, kiedy, co; wygaśnięcie jako „System” |
 | 18 | Wszystkie auta zajęte w wybranym terminie | Lista oczekujących: powiadomienie w aplikacji, gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot); rezerwacja jednym dotknięciem, kto pierwszy ten jedzie |
+| 19 | Odejście / zastępstwo administratora | Admin nadaje rolę innym w aplikacji; sobie roli nie odbierze, więc zawsze zostaje co najmniej jeden admin; konta demo nie mogą być adminem |
 
 ## 5. Model danych
 
@@ -102,7 +103,7 @@ Kluczowe ograniczenia:
 
 ## 6. Zakres MVP
 
-**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → wolne auto; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina, historia zmian rezerwacji, lista oczekujących z powiadomieniem w aplikacji, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → wolne auto; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina (zwalnianie auta kliknięciem w harmonogram, nadawanie ról), historia zmian rezerwacji, lista oczekujących z powiadomieniem w aplikacji, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
 
 **Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki.
 

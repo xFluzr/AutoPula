@@ -1,13 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
-import { ReservationHistory } from "@/components/fleet/reservation-history";
-import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
+import { ReservationDetailsSheet } from "@/components/admin/reservation-details-sheet";
+import { DayTimeline } from "@/components/fleet/day-timeline";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -26,23 +24,21 @@ import {
 import { formatDateTime, formatRange } from "@/lib/format";
 import { RESERVATION_STATUS } from "@/lib/status";
 import { cn } from "@/lib/utils";
-import { cancelReservation } from "@/lib/api";
-import type { ReservationWithMeta } from "@/types";
+import type { ReservationWithMeta, Vehicle } from "@/types";
 
 type Props = {
   reservations: ReservationWithMeta[];
+  vehicles: Vehicle[];
+  loading?: boolean;
   /** Zalogowany admin — jego wpisy w historii podpisujemy „Ty”. */
   viewerId: string;
   onChanged: () => void;
 };
 
-export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
+export function ReservationsTab({ reservations, vehicles, loading, viewerId, onChanged }: Props) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string>("all");
-  const [cancelId, setCancelId] = useState<string | null>(null);
-  const [historyOf, setHistoryOf] = useState<ReservationWithMeta | null>(null);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<ReservationWithMeta | null>(null);
 
   const filtered = useMemo(() => {
     return reservations.filter((r) => {
@@ -53,23 +49,16 @@ export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
     });
   }, [reservations, query, status]);
 
-  async function confirmCancel() {
-    if (!cancelId) return;
-    setBusy(true);
-    const result = await cancelReservation(cancelId, reason);
-    setBusy(false);
-    if (!result.ok) {
-      toast.error(result.error);
-      return;
-    }
-    toast.success("Rezerwacja anulowana przez admina");
-    setCancelId(null);
-    setReason("");
-    onChanged();
-  }
-
   return (
     <div className="space-y-4">
+      <section aria-labelledby="schedule-title" className="space-y-2">
+        <h3 id="schedule-title" className="text-sm font-semibold text-zinc-900">
+          Harmonogram
+        </h3>
+        <DayTimeline reservations={reservations} vehicles={vehicles} loading={loading} onSelect={setSelected} />
+      </section>
+
+      <h3 className="pt-2 text-sm font-semibold text-zinc-900">Wszystkie rezerwacje</h3>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input
           placeholder="Filtruj: osoba, auto, cel…"
@@ -103,7 +92,6 @@ export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
         ) : (
           filtered.map((r) => {
             const st = RESERVATION_STATUS[r.status];
-            const canCancel = r.status === "booked" || r.status === "in_progress";
             return (
               <li key={r.id} className="rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs">
                 <div className="flex items-start justify-between gap-2">
@@ -122,22 +110,10 @@ export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
                     {st.label}
                   </Badge>
                 </div>
-                <div className="mt-2 flex justify-end gap-1">
-                  <Button variant="ghost" className="h-10" onClick={() => setHistoryOf(r)}>
-                    Historia
+                <div className="mt-2 flex justify-end">
+                  <Button variant="ghost" className="h-10" onClick={() => setSelected(r)}>
+                    Szczegóły
                   </Button>
-                  {canCancel ? (
-                    <Button
-                      variant="ghost"
-                      className="h-10 text-rose-700 hover:bg-rose-50"
-                      onClick={() => {
-                        setCancelId(r.id);
-                        setReason("");
-                      }}
-                    >
-                      Anuluj
-                    </Button>
-                  ) : null}
                 </div>
               </li>
             );
@@ -168,8 +144,6 @@ export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
             ) : (
               filtered.map((r) => {
                 const { vehicle, user } = r;
-                const canCancel =
-                  r.status === "booked" || r.status === "in_progress";
                 return (
                   <TableRow key={r.id}>
                     <TableCell>
@@ -192,22 +166,10 @@ export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
                         {RESERVATION_STATUS[r.status].label}
                       </Badge>
                     </TableCell>
-                    <TableCell className="space-x-1 text-right whitespace-nowrap">
-                      <Button size="sm" variant="ghost" onClick={() => setHistoryOf(r)}>
-                        Historia
+                    <TableCell className="text-right whitespace-nowrap">
+                      <Button size="sm" variant="outline" onClick={() => setSelected(r)}>
+                        Szczegóły
                       </Button>
-                      {canCancel ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setCancelId(r.id);
-                            setReason("");
-                          }}
-                        >
-                          Anuluj
-                        </Button>
-                      ) : null}
                     </TableCell>
                   </TableRow>
                 );
@@ -217,46 +179,12 @@ export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
         </Table>
       </div>
 
-      <ResponsiveSheet
-        open={Boolean(historyOf)}
-        onOpenChange={(o) => !o && setHistoryOf(null)}
-        title="Historia zmian"
-        description={
-          historyOf
-            ? `${historyOf.type === "maintenance" ? "Serwis" : historyOf.user?.full_name ?? ""} · ${historyOf.vehicle?.name ?? ""} · ${formatDateTime(historyOf.planned_start)}`
-            : ""
-        }
-      >
-        {historyOf ? <ReservationHistory reservationId={historyOf.id} viewerId={viewerId} /> : null}
-      </ResponsiveSheet>
-
-      <ResponsiveSheet
-        open={Boolean(cancelId)}
-        onOpenChange={(o) => !o && setCancelId(null)}
-        title="Anuluj cudzą rezerwację"
-        description="Powód jest wymagany i trafia do historii."
-      >
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="admin-cancel-reason">Powód anulowania</Label>
-            <Input
-              id="admin-cancel-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="np. auto w serwisie awaryjnym"
-            />
-          </div>
-          <Button
-            variant="destructive"
-            size="touch"
-            className="w-full"
-            disabled={busy || !reason.trim()}
-            onClick={confirmCancel}
-          >
-            Anuluj rezerwację
-          </Button>
-        </div>
-      </ResponsiveSheet>
+      <ReservationDetailsSheet
+        reservation={selected}
+        viewerId={viewerId}
+        onClose={() => setSelected(null)}
+        onChanged={onChanged}
+      />
     </div>
   );
 }

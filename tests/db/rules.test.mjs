@@ -200,7 +200,9 @@ describe("5. Row Level Security", () => {
   });
 
   test("pracownik nie nada sobie roli admina", async () => {
-    await as(db, ANNA, "UPDATE profiles SET role = 'admin' WHERE id = $1", [ANNA]);
+    // Bezpośredni UPDATE profili jest odebrany (migracja 0015), rola tylko przez set_user_role.
+    assert.equal(await errorCode(as(db, ANNA, "UPDATE profiles SET role = 'admin' WHERE id = $1", [ANNA])), "42501");
+    assert.equal(await errorCode(as(db, ANNA, "SELECT set_user_role($1, 'admin')", [ANNA])), "42501");
     const { rows } = await db.query("SELECT role FROM profiles WHERE id = $1", [ANNA]);
     assert.equal(rows[0].role, "employee");
   });
@@ -960,5 +962,52 @@ describe("12. Lista oczekujących i powiadomienia", () => {
     );
     await as(db, ANNA, "SELECT mark_notifications_read()");
     assert.ok((await notifications(ANNA))[0].read_at);
+  });
+});
+
+describe("13. Role administratora", () => {
+  const role = async (id) => (await db.query("SELECT role FROM profiles WHERE id = $1", [id])).rows[0].role;
+
+  test("admin nadaje i odbiera rolę; zapisuje się kto i kiedy", async () => {
+    await as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA]);
+    assert.equal(await role(ANNA), "admin");
+    const { rows } = await db.query("SELECT role_changed_by, role_changed_at FROM profiles WHERE id = $1", [ANNA]);
+    assert.equal(rows[0].role_changed_by, ADMIN);
+    assert.ok(rows[0].role_changed_at);
+
+    // Nowy admin ma pełne uprawnienia, w tym nadawanie ról.
+    await as(db, ANNA, "SELECT set_user_role($1, 'admin')", [PIOTR]);
+    assert.equal(await role(PIOTR), "admin");
+    await as(db, ANNA, "SELECT set_user_role($1, 'employee')", [PIOTR]);
+    assert.equal(await role(PIOTR), "employee");
+    // Ponowne ustawienie tej samej roli nic nie robi (bez błędu).
+    await as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA]);
+  });
+
+  test("admin nie odbierze roli sobie, więc w bazie zawsze zostaje admin", async () => {
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'employee')", [ADMIN])), "23514");
+    assert.equal(await role(ADMIN), "admin");
+    // Dwóch adminów: każdy może odebrać rolę drugiemu, ale nie sobie.
+    await as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA]);
+    await as(db, ANNA, "SELECT set_user_role($1, 'employee')", [ADMIN]);
+    assert.equal(await role(ADMIN), "employee");
+    assert.equal(await errorCode(as(db, ANNA, "SELECT set_user_role($1, 'employee')", [ANNA])), "23514");
+    assert.equal(
+      (await db.query("SELECT count(*)::int AS n FROM profiles WHERE role = 'admin'")).rows[0].n,
+      1,
+    );
+    // Były admin nie ma już uprawnień.
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ADMIN])), "42501");
+  });
+
+  test("konto demo nie zostanie adminem; zła rola i brak konta odrzucone", async () => {
+    await db.query("UPDATE profiles SET email = 'demo.piotr@jakubjaszcz.pl' WHERE id = $1", [PIOTR]);
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [PIOTR])), "23514");
+    assert.equal(await role(PIOTR), "employee");
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'owner')", [ANNA])), "22023");
+    assert.equal(
+      await errorCode(as(db, ADMIN, "SELECT set_user_role('00000000-0000-0000-0000-000000000099', 'admin')")),
+      "P0002",
+    );
   });
 });

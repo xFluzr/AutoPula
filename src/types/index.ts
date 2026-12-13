@@ -74,6 +74,9 @@ export interface Profile {
   full_name: string;
   role: Role;
   created_at: string;
+  /** Ostatnia zmiana roli (set_user_role) — kiedy i przez kogo. */
+  role_changed_at: string | null;
+  role_changed_by: string | null;
 }
 
 export interface Vehicle {
