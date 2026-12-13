@@ -70,8 +70,10 @@ Reguła dostępu jest sprawdzana w trzech miejscach:
 
 Cała konfiguracja produkcji jest w **GitHub → Settings → Secrets and variables → Actions**. Workflow [`deploy.yml`](./.github/workflows/deploy.yml) uruchamia się po udanym `Web CI` na `main` (albo ręcznie: **Actions → Deploy → Run workflow**) i:
 
-1. **Supabase:** `supabase db push --include-seed` (migracje + seed), `set_allowed_email_domain(ALLOWED_EMAIL_DOMAIN)`, opcjonalnie Site URL, Redirect URLs i klucze Google przez Management API.
-2. **Vercel:** kopiuje zmienne z GitHuba do projektu Vercel (production + preview), buduje i wdraża produkcję przez Vercel CLI.
+1. **Supabase:** `supabase db push` wgrywa migracje, których jeszcze nie ma w bazie (historia w `supabase_migrations.schema_migrations`), potem `set_allowed_email_domain(ALLOWED_EMAIL_DOMAIN)`. Bez seeda: dane demo wgrywa się raz, ręcznie.
+2. **Vercel:** dopiero po udanym kroku bazy (nowy kod może wymagać nowych funkcji) kopiuje zmienne z GitHuba do projektu Vercel (production + preview), buduje i wdraża produkcję przez Vercel CLI.
+
+Nowa migracja trafia więc na produkcję po samym merge’u do `main`. Jeśli krok bazy się nie uda, Vercel się nie wdraża i produkcja zostaje na poprzedniej wersji.
 
 Automatyczne deploye Vercela z gita są wyłączone w `vercel.json`, żeby produkcję zawsze budował ten workflow z aktualnymi zmiennymi. Zmiany zmiennych **nie** wprowadza się w panelu Vercela, tylko w GitHubie (panel zostanie nadpisany przy kolejnym deployu).
 
@@ -80,16 +82,11 @@ Automatyczne deploye Vercela z gita są wyłączone w `vercel.json`, żeby produ
 | `ALLOWED_EMAIL_DOMAIN` | Variable | Domeny firmy po przecinku, np. `cepixel.com,jobiren.com` |
 | `NEXT_PUBLIC_SUPABASE_URL` | Variable | Supabase → Project Settings → Data API → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Secret | Supabase → Project Settings → API Keys → publishable / anon (**nie** `service_role`) |
-| `SUPABASE_DB_URL` | Secret | Supabase → Connect → Session pooler → URI (z hasłem bazy) |
+| `SUPABASE_DB_URL` | Secret | Supabase → Connect → Session pooler → URI (z hasłem bazy). Potrzebny do migracji i ustawienia domen |
 | `VERCEL_TOKEN` | Secret | Vercel → Account Settings → Tokens |
 | `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` | Secret | `npx vercel link` lokalnie → plik `.vercel/project.json` (`orgId`, `projectId`) |
-| `SITE_URL` | Variable, opcjonalnie | `https://<aplikacja>.vercel.app` |
-| `SUPABASE_PROJECT_REF` | Variable, opcjonalnie | identyfikator z adresu `https://<ref>.supabase.co` |
-| `SUPABASE_ACCESS_TOKEN` | Secret, opcjonalnie | supabase.com → Account → Access Tokens |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Secret, opcjonalnie | Google Cloud → Clients |
-| `EXTRA_REDIRECT_URLS` | Variable, opcjonalnie | dodatkowe adresy powrotu po przecinku |
 
-Bez opcjonalnych wartości Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase (sekcja niżej).
+Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase (sekcja niżej).
 
 **Zmiana domen bez SQL i bez panelu Vercela:** zmień `ALLOWED_EMAIL_DOMAIN` w GitHub Variables → **Actions → Deploy → Run workflow**.
 
