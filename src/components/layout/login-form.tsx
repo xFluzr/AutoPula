@@ -92,14 +92,17 @@ export function LoginForm() {
             </p>
           ) : null}
 
-          <Button
-            className="h-12 w-full gap-2 text-base"
-            disabled={busy || loading}
-            onClick={handleGoogle}
-          >
-            <GoogleIcon className="size-4 opacity-80" />
-            {busy ? "Przekierowuję do Google…" : "Zaloguj przez Google"}
-          </Button>
+          {/* Lokalny Supabase nie ma klienta Google OAuth — zostają konta testowe. */}
+          {!devLogin ? (
+            <Button
+              className="h-12 w-full gap-2 text-base"
+              disabled={busy || loading}
+              onClick={handleGoogle}
+            >
+              <GoogleIcon className="size-4 opacity-80" />
+              {busy ? "Przekierowuję do Google…" : "Zaloguj przez Google"}
+            </Button>
+          ) : null}
 
           {devLogin ? (
             <div className="space-y-2 rounded-xl border border-dashed border-amber-300 bg-amber-50 p-3">
@@ -120,6 +123,9 @@ export function LoginForm() {
                   </Button>
                 ))}
               </div>
+              <p className="text-[11px] leading-snug text-amber-800">
+                Logowanie Google działa na produkcji; lokalnie nie ma klienta OAuth (README).
+              </p>
             </div>
           ) : null}
         </CardContent>

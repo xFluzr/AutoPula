@@ -73,6 +73,8 @@ Scenariusze (najlepiej pojedynczo, po `make local-reset`): `odbior` (rezerwacja 
 
 Zmienne dla lokalnego Supabase `make local` zapisuje sam w `.env.development.local`, a `make local-down` je usuwa.
 
+Lokalnie zamiast „Zaloguj przez Google” są przyciski kont testowych: lokalny Supabase nie ma klienta Google OAuth (Client ID i Secret są tylko w projekcie produkcyjnym). Żeby sprawdzić Google lokalnie, użyj trybu „Z własnym projektem Supabase” niżej.
+
 ### Z własnym projektem Supabase
 
 1. Utwórz projekt Supabase i skonfiguruj Google OAuth („Wdrożenie”, krok 1).
