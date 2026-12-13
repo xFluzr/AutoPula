@@ -30,7 +30,7 @@ tests/db/                testy reguł bazy (wymagania 1, 3, 4, 5, 7 + godziny pr
 
 ## Uruchomienie lokalne
 
-1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0013), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
+1. **Baza.** Utwórz projekt w Supabase i w **SQL Editor** uruchom po kolei pliki z `supabase/migrations/` (0001 → 0014), potem `supabase/seed.sql`. Albo z Supabase CLI: `supabase db push --include-seed`.
 2. **Domena firmy.** W SQL Editor (ta sama wartość co `ALLOWED_EMAIL_DOMAIN`):
    ```sql
    SELECT public.set_allowed_email_domain('cepixel.com');
@@ -110,8 +110,8 @@ Site URL, Redirect URLs i klucze Google ustawiasz raz ręcznie w panelu Supabase
 
 ## Dane przykładowe (`supabase/seed.sql`)
 
-- 3 auta z analizy i 12 wyjazdów z tygodnia 16–20.11.2026 (zakończone, z licznikami), więc raport za listopad 2026 pokazuje dane z analizy.
-- 4 prośby z czatu z 17 i 19.11, których nikt nie obsłużył (Marek W., Anna K., Piotr M., Kasia L.): wpisy listy oczekujących ze statusem „wygasła”. Odpowiadają KPI z analizy „nieobsłużone wyjazdy 4 / tydzień”.
+- 3 auta z analizy i 12 wyjazdów z tygodnia 16–20.11.2026 (zakończone, z licznikami), więc raport za listopad 2026 pokazuje dane z analizy (raport tygodniowy za 16–22.11: 1521 km, wykorzystanie 42,9%).
+- 4 prośby z czatu z 17 i 19.11, których nikt nie obsłużył (Marek W., Anna K., Piotr M., Kasia L.): wpisy listy oczekujących ze statusem „wygasła”. Raport pokazuje je jako „Nieobsłużone prośby” (4, łącznie 14 h popytu), czyli KPI z analizy „4 / tydzień → max 1 / miesiąc”.
 - Konta demo `@firma.pl`: Anna K., Piotr M., Marek W., Tomasz R., Ewa S., Kasia L. oraz `admin@firma.pl` (admin). Służą tylko jako historia rezerwacji: nie mają hasła ani tożsamości Google, nikt się na nie nie loguje. Celowo są na domenie spoza `ALLOWED_EMAIL_DOMAIN`: gdyby leżały na domenie firmy, prawdziwa osoba o tym samym adresie po zalogowaniu przez Google mogłaby przejąć konto demo (Supabase łączy tożsamości po adresie e-mail), łącznie z rolą admina.
 - Zaplanowany tydzień 14–18.12.2026 w tym samym układzie co listopad (12 rezerwacji `booked`, w tym całodniowe „na wszelki wypadek”). Konta demo nikt nie odbiera, więc 30 min po starcie każda rezerwacja wygasa i auto wraca do puli: tak widać regułę no-show w działaniu.
 - Seed jest idempotentny; historia nie jest dodawana do bazy, w której auta mają już inny stan licznika.
@@ -125,7 +125,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 ## Role
 
 - **Pracownik:** widzi zajętość wszystkich aut, rezerwuje (także na kilka dni), odbiera i zwraca auto z odczytem licznika, przedłuża o 30/60 min, anuluje własne rezerwacje. Widzi tylko własne przebiegi.
-- **Administrator:** dodatkowo przenosi auto do serwisu na wybrany okres (zaplanowane wyjazdy w tym czasie anulują się same, z powodem; w zakładce Flota widzi status każdego auta i zaplanowany serwis), anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny: dla każdego pracownika łączne km i lista wyjazdów (data, auto, cel, liczniki), nieodebrane rezerwacje, eksport CSV (średnik + BOM, otwiera się poprawnie w polskim Excelu).
+- **Administrator:** dodatkowo przenosi auto do serwisu na wybrany okres (zaplanowane wyjazdy w tym czasie anulują się same, z powodem; w zakładce Flota widzi status każdego auta i zaplanowany serwis), anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport floty za tydzień, miesiąc albo rok (przełącznik i strzałki ‹ ›): przebieg i wykorzystanie każdego auta (faktyczne godziny jazdy / dni robocze × 10 h), puste blokady, nieodebrane rezerwacje i nieobsłużone prośby z listy oczekujących; dla każdego pracownika łączne km i lista wyjazdów (data, auto, cel, liczniki), nieodebrane rezerwacje, eksport CSV (średnik + BOM, otwiera się poprawnie w polskim Excelu).
 
 ## Najważniejsze decyzje techniczne
 
@@ -141,6 +141,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 - **Przepustka dla portiera.** Pełnoekranowy ekran w telefonie: zielony (wydaj kluczyk), pomarańczowy (za wcześnie), czerwony (wygasła). Bez trzeciej roli w systemie.
 - **Godziny wydawania aut.** Wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw), wymuszone triggerem. Serwis bez ograniczeń.
 - **Lista oczekujących z powiadomieniem** (migracja 0013). Gdy w wybranym terminie wszystkie auta są zajęte, formularz zamiast „Zarezerwuj” proponuje „Powiadom mnie, gdy auto się zwolni”; baza odrzuca zapis, jeśli jakieś auto jest wolne, termin minął albo jest poza 8–18. Gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot, skrócenie), trigger zapisuje powiadomienie każdemu, dla kogo auto jest teraz wolne w całym jego terminie. Pracownik rezerwuje z powiadomienia jednym dotknięciem (`claim_waitlist`: pierwsze wolne auto); rezerwacja z formularza też zamyka wpis. Reguła „godziny 8–18” jest teraz jedną funkcją `trip_hours_violation()` dla rezerwacji i listy. Odpowiedź na brak aut z analizy, zamiast zakupu czwartego auta.
+- **Raport za tydzień / miesiąc / rok** (migracja 0014). Jedna funkcja `fleet_report(okres, dzień)` liczy wszystkie skale; granice okresu w czasie `Europe/Warsaw`, tydzień od poniedziałku. Wykorzystanie = faktyczne godziny jazdy / (aktywne auta × dni robocze × 10 h), jak w analizie, więc tydzień 16–22.11 daje dokładnie 42,9%. `monthly_report` zostaje jako nakładka dla zgodności.
 - **Historia zmian rezerwacji** (migracja 0012). Trigger na `reservations` zapisuje w `reservation_events` każdą zmianę: utworzenie, odbiór i zwrot z licznikiem, przedłużenie, zmianę terminu, anulowanie z powodem, wygaśnięcie. Trigger zamiast logowania w aplikacji, bo obejmuje każdą ścieżkę zapisu (RPC, serwis, bezpośredni UPDATE admina). Autor to `auth.uid()` z rolą w chwili zmiany; wygasanie no-show jest oznaczone jako „System”, a nie jako użytkownik, którego zapytanie je uruchomiło. Historię widzi właściciel rezerwacji (dotknięcie przejazdu) i admin (przycisk „Historia”); klient nie może jej dopisać ani zmienić.
 - **Serwis anuluje kolidujące rezerwacje** (migracja 0011). Trigger przy zapisie lub wydłużeniu serwisu ustawia zaplanowanym wyjazdom w tym czasie `cancelled`, `cancelled_by` = admin i powód „Auto w serwisie od–do”, który pracownik widzi na liście wyjazdów. Auta w trasie nie da się wysłać na serwis: zapis jest odrzucany, dopóki wyjazd się nie skończy albo admin go nie anuluje. Przed zapisem admin widzi listę rezerwacji do anulowania.
 - **Testy na prawdziwym Postgresie.** PGlite uruchamia te same migracje co produkcja, bez Dockera, także w GitHub Actions przy każdym pushu.
@@ -165,7 +166,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 - Przepustka dla portiera to kontrola wzrokowa; nie zastępuje skrytki na kluczyki.
 - Godziny pracy w UI liczone w strefie przeglądarki. Rozstrzyga baza (Europe/Warsaw).
 - Rezerwacja pt → pn jest dozwolona (początek i koniec w dni robocze), więc auto może być poza firmą w weekend.
-- Raport rozlicza przejazd w miesiącu faktycznego zwrotu.
+- Raport rozlicza przejazd w okresie (tydzień / miesiąc / rok) faktycznego zwrotu. Dni robocze to poniedziałek–piątek, bez świąt.
 
 ## Korzystanie z AI
 

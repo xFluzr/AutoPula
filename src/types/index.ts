@@ -122,24 +122,41 @@ export interface VehicleWithStatus extends Vehicle {
   busy_until?: string | null;
 }
 
-export interface MonthlyReportKpis {
-  total_distance_km: number;
-  utilization_pct: number;
-  empty_blocks_pct: number;
+/** Okres raportu (fleet_report): granice w czasie Europe/Warsaw, end włącznie. */
+export interface ReportPeriodInfo {
+  kind: "week" | "month" | "year";
+  start: string;
+  end: string;
+  workdays: number;
+  capacity_hours: number;
 }
 
-export interface MonthlyVehicleSummary {
+export interface ReportKpis {
+  total_distance_km: number;
+  trips: number;
+  /** Faktyczne godziny jazdy / (aktywne auta × dni robocze × 10 h). */
+  utilization_pct: number;
+  empty_blocks_pct: number;
+  /** Wpisy listy oczekujących, które wygasły bez rezerwacji. */
+  unserved_requests: number;
+  unserved_hours: number;
+}
+
+export interface ReportVehicleSummary {
   vehicle_id: string;
   vehicle_name: string;
   distance_km: number;
+  trips: number;
   reserved_hours: number;
   actual_hours: number;
+  utilization_pct: number;
 }
 
-export interface MonthlyUserSummary {
+export interface ReportUserSummary {
   user_id: string;
   full_name: string;
   distance_km: number;
+  trips: number;
   reserved_hours: number;
   actual_hours: number;
 }

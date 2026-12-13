@@ -319,6 +319,54 @@ describe("Seed: konta demo i historia tygodnia 16–20.11", () => {
     assert.deepEqual(rows[0], { n: 4, unserved: 4, hours: 14 });
   });
 
+  test("raport floty: tydzień 16–22.11 = cały tydzień z analizy (42,9%, 1521 km, 4 prośby)", async () => {
+    const hdb = await createTestDb({ history: true });
+    // Dowolny dzień tygodnia wskazuje ten sam tydzień (od poniedziałku).
+    const [mon, sun] = await Promise.all(
+      ["2026-11-16", "2026-11-22"].map(async (d) => {
+        const { rows } = await as(hdb, ADMIN, `SELECT fleet_report('week', '${d}') AS r`);
+        return rows[0].r;
+      }),
+    );
+    assert.deepEqual(mon, sun);
+    assert.deepEqual(mon.period, {
+      kind: "week", start: "2026-11-16", end: "2026-11-22", workdays: 5, capacity_hours: 150,
+    });
+    assert.equal(mon.kpis.total_distance_km, 1521);
+    assert.equal(mon.kpis.trips, 12);
+    assert.equal(mon.kpis.utilization_pct, 42.9); // ANALIZA.md: 64 h 25 m / 150 h
+    assert.equal(mon.kpis.unserved_requests, 4);
+    assert.equal(mon.kpis.unserved_hours, 14);
+    // Wykorzystanie per auto liczone od 50 h (5 dni × 10 h); średnia = wykorzystanie floty.
+    const avg = mon.by_vehicle.reduce((a, v) => a + Number(v.utilization_pct), 0) / mon.by_vehicle.length;
+    assert.ok(Math.abs(avg - 42.9) < 0.1);
+    assert.equal(mon.by_vehicle.reduce((a, v) => a + v.trips, 0), 12);
+  });
+
+  test("raport floty: sąsiedni tydzień pusty, rok i miesiąc liczą ten sam listopad", async () => {
+    const hdb = await createTestDb({ history: true });
+    const report = async (kind, d) =>
+      (await as(hdb, ADMIN, `SELECT fleet_report('${kind}', '${d}') AS r`)).rows[0].r;
+    const prev = await report("week", "2026-11-13");
+    assert.equal(prev.kpis.trips, 0);
+    assert.equal(prev.kpis.utilization_pct, 0);
+    const month = await report("month", "2026-11-30");
+    const year = await report("year", "2026-03-01");
+    assert.deepEqual([month.period.start, month.period.end, month.period.workdays], ["2026-11-01", "2026-11-30", 21]);
+    assert.deepEqual([year.period.start, year.period.end, year.period.workdays], ["2026-01-01", "2026-12-31", 261]);
+    assert.equal(month.kpis.total_distance_km, 1521);
+    assert.equal(year.kpis.total_distance_km, 1521);
+    // monthly_report zostaje dla zgodności i zwraca to samo.
+    const legacy = (await as(hdb, ADMIN, "SELECT monthly_report('2026-11-01') AS r")).rows[0].r;
+    assert.deepEqual(legacy, month);
+  });
+
+  test("raport floty: tylko admin, okres week/month/year", async () => {
+    const hdb = await createTestDb({ history: true });
+    assert.equal(await errorCode(as(hdb, ANNA, "SELECT fleet_report('week', '2026-11-16')")), "42501");
+    assert.equal(await errorCode(as(hdb, ADMIN, "SELECT fleet_report('day', '2026-11-16')")), "22023");
+  });
+
   test("ponowny seed nie dubluje kont ani historii", async () => {
     const hdb = await createTestDb({ history: true });
     await applyMigrations(hdb);

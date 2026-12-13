@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FleetServiceTab } from "@/components/admin/fleet-service-tab";
-import { MonthlyReportTab } from "@/components/admin/monthly-report-tab";
+import { FleetReportTab } from "@/components/admin/fleet-report-tab";
 import { ReservationsTab } from "@/components/admin/reservations-tab";
 import { PageHeader } from "@/components/layout/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -56,7 +56,7 @@ export default function AdminPage() {
           <ReservationsTab reservations={reservations} viewerId={user.id} onChanged={reload} />
         </TabsContent>
         <TabsContent value="report" className="mt-4">
-          <MonthlyReportTab />
+          <FleetReportTab />
         </TabsContent>
       </Tabs>
     </div>

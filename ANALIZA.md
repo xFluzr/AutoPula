@@ -48,7 +48,7 @@ Wszystkie 4 prośby z czatu dało się obsłużyć obecnymi autami, bo auta wrac
 
 1. Zwrot zwalnia slot od razu (stan licznika w telefonie).
 2. Rezerwacja <30 s, krótkie domyślne przedziały, „Przedłuż o 30/60 min”.
-3. Raport miesięczny dla każdego pracownika: łączne km, każdy wyjazd (data, auto, cel, liczniki), godziny zarezerwowane vs faktyczne, nieodebrane rezerwacje.
+3. Raport za tydzień, miesiąc lub rok: przebieg i wykorzystanie każdego auta, nieobsłużone prośby; dla każdego pracownika łączne km, każdy wyjazd (data, auto, cel, liczniki), godziny zarezerwowane vs faktyczne, nieodebrane rezerwacje.
 
 ## 3. Scenariusz awarii: 2 auta
 
@@ -62,7 +62,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 2 | Spóźnienie, ktoś czeka | Zapis zwrotu bez blokady, ostrzeżenie dla następnej osoby i admina |
 | 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
 | 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
-| 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg miesiąca zakończenia |
+| 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg okresu zakończenia |
 | 6 | Auto w serwisie | Wpis `maintenance`; zaplanowane wyjazdy w tym czasie anulowane automatycznie (trigger) z powodem i terminem serwisu; auto w trasie blokuje zapis serwisu |
 | 7 | Admin anuluje cudzą | Status `cancelled`, kto/kiedy/dlaczego |
 | 8 | Licznik cofnięty | Odrzucone w bazie; formularz podpowiada ostatni stan |

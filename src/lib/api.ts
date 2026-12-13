@@ -1,9 +1,10 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type {
-  MonthlyReportKpis,
-  MonthlyUserSummary,
-  MonthlyVehicleSummary,
+  ReportKpis,
+  ReportPeriodInfo,
+  ReportUserSummary,
+  ReportVehicleSummary,
   Profile,
   ReservationEvent,
   AppNotification,
@@ -235,7 +236,7 @@ export async function fetchBusySlots(fromIso: string, toIso: string): Promise<Bu
   return unwrap(data, error);
 }
 
-export type MonthlyTrip = {
+export type ReportTrip = {
   id: string;
   user_id: string;
   user_name: string;
@@ -249,23 +250,19 @@ export type MonthlyTrip = {
   distance_km: number;
 };
 
-function monthBounds(month: string): { from: string; to: string } {
-  const [y, m] = month.split("-").map(Number);
-  return {
-    from: new Date(y, m - 1, 1).toISOString(),
-    to: new Date(y, m, 1).toISOString(),
-  };
-}
-
 /**
- * Zakończone wyjazdy z miesiąca (wg daty zwrotu, jak monthly_report) i liczba
+ * Zakończone wyjazdy z okresu [from, to) (wg daty zwrotu, jak fleet_report) i liczba
  * nieodebranych rezerwacji na osobę. Admin widzi wszystkich, pracownik — RLS — tylko siebie.
  */
-export async function fetchMonthlyTrips(month: string): Promise<{
-  trips: MonthlyTrip[];
+export async function fetchReportTrips(
+  fromDate: Date,
+  toDate: Date,
+): Promise<{
+  trips: ReportTrip[];
   noShows: Record<string, number>;
 }> {
-  const { from, to } = monthBounds(month);
+  const from = fromDate.toISOString();
+  const to = toDate.toISOString();
   const supabase = getSupabaseBrowserClient();
   const [done, expired] = await Promise.all([
     supabase
@@ -284,7 +281,7 @@ export async function fetchMonthlyTrips(month: string): Promise<{
       .gte("planned_start", from)
       .lt("planned_start", to),
   ]);
-  const trips: MonthlyTrip[] = unwrap(done.data, done.error).flatMap((row) => {
+  const trips: ReportTrip[] = unwrap(done.data, done.error).flatMap((row) => {
     const r = withMeta(row);
     const log = r.trip_log;
     if (!log || log.odometer_end_km == null || !r.actual_start || !r.actual_end) return [];
@@ -491,18 +488,23 @@ export async function markNotificationsRead(): Promise<void> {
   await getSupabaseBrowserClient().rpc("mark_notifications_read");
 }
 
-/** @param month w formacie `yyyy-MM` */
-export async function fetchMonthlyReport(month: string): Promise<{
-  kpis: MonthlyReportKpis;
-  byVehicle: MonthlyVehicleSummary[];
-  byUser: MonthlyUserSummary[];
+/** Raport floty za tydzień / miesiąc / rok zawierający dzień `day` (yyyy-MM-dd). */
+export async function fetchFleetReport(
+  period: "week" | "month" | "year",
+  day: string,
+): Promise<{
+  period: ReportPeriodInfo;
+  kpis: ReportKpis;
+  byVehicle: ReportVehicleSummary[];
+  byUser: ReportUserSummary[];
 }> {
-  const { data, error } = await getSupabaseBrowserClient().rpc(
-    "monthly_report",
-    { p_month: `${month}-01` },
-  );
+  const { data, error } = await getSupabaseBrowserClient().rpc("fleet_report", {
+    p_period: period,
+    p_day: day,
+  });
   const report = unwrap(data, error);
   return {
+    period: report.period,
     kpis: report.kpis,
     byVehicle: report.by_vehicle,
     byUser: report.by_user,

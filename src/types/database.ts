@@ -3,6 +3,10 @@
 
 import type {
   AppNotification,
+  ReportKpis,
+  ReportPeriodInfo,
+  ReportUserSummary,
+  ReportVehicleSummary,
   ReservationEventAction,
   ReservationEventActorRole,
   ReservationStatus,
@@ -214,9 +218,13 @@ export type Database = {
       leave_waitlist: { Args: { p_waitlist_id: string }; Returns: undefined };
       claim_waitlist: { Args: { p_waitlist_id: string }; Returns: string };
       mark_notifications_read: { Args: Record<never, never>; Returns: undefined };
+      fleet_report: {
+        Args: { p_period: string; p_day: string };
+        Returns: FleetReportJson;
+      };
       monthly_report: {
         Args: { p_month: string };
-        Returns: MonthlyReportJson;
+        Returns: FleetReportJson;
       };
     };
     Enums: Record<never, never>;
@@ -224,24 +232,9 @@ export type Database = {
   };
 };
 
-export type MonthlyReportJson = {
-  kpis: {
-    total_distance_km: number;
-    utilization_pct: number;
-    empty_blocks_pct: number;
-  };
-  by_vehicle: {
-    vehicle_id: string;
-    vehicle_name: string;
-    distance_km: number;
-    reserved_hours: number;
-    actual_hours: number;
-  }[];
-  by_user: {
-    user_id: string;
-    full_name: string;
-    distance_km: number;
-    reserved_hours: number;
-    actual_hours: number;
-  }[];
+export type FleetReportJson = {
+  period: AsRow<ReportPeriodInfo>;
+  kpis: AsRow<ReportKpis>;
+  by_vehicle: AsRow<ReportVehicleSummary>[];
+  by_user: AsRow<ReportUserSummary>[];
 };
