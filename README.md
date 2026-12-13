@@ -125,7 +125,7 @@ Jednorazowo:
 
 ## Funkcje
 
-**Pracownik:** rezerwacja (cel → dzień → godziny → wolne auto, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem, przepustka dla portiera, odbiór i zwrot z licznikiem, przedłużenie o 30/60 min, anulowanie, lista oczekujących z powiadomieniem w aplikacji, historia własnych przejazdów i zmian.
+**Pracownik:** rezerwacja (cel → dzień → godziny → dotknięcie wolnego auta = rezerwacja z „Cofnij”, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem, przepustka dla portiera, odbiór i zwrot z licznikiem, przedłużenie o 30/60 min, anulowanie, lista oczekujących z powiadomieniem w aplikacji na żywo (rezerwacja jednym przyciskiem z powiadomienia), historia własnych przejazdów i zmian.
 
 **Administrator:** harmonogram floty („Zwolnij auto” po kliknięciu paska), serwis (anuluje kolidujące rezerwacje), raport za tydzień / miesiąc / rok z eksportem CSV, historia zmian każdej rezerwacji, nadawanie roli admina.
 
@@ -137,6 +137,8 @@ Jednorazowo:
 - **Uprawnienia w RLS i RPC:** każdy widzi zajętość wszystkich aut, ale liczniki i przebiegi tylko swoje; odbiór, zwrot, anulowanie, zmiana terminu i role tylko przez funkcje, które sprawdzają właściciela lub admina.
 - **Domena wymuszana w bazie:** konto spoza `ALLOWED_EMAIL_DOMAIN` nie powstanie, a istniejące jest blokowane w Supabase Auth (dane i historia zostają).
 - **Historia zmian rezerwacji** zapisywana triggerem (kto, kiedy, co) dla każdej ścieżki zapisu.
+- **Prosto dla każdego:** dotknięcie wolnego auta od razu je rezerwuje (bez dodatkowego „Zatwierdź”), a pomyłkę cofa przycisk „Cofnij” w potwierdzeniu. Powiadomienie o zwolnionym aucie zostaje na ekranie do zamknięcia.
+- **Powiadomienia na żywo:** Supabase Realtime na tabeli `notifications` (RLS: każdy dostaje tylko swoje); odpytywanie co 30 s zostaje jako zapas.
 - **Testy na prawdziwym Postgresie w procesie (PGlite):** te same migracje co produkcja, szybkie w CI, bez Dockera.
 - **Wdrożenie tylko z GitHuba:** migracje i build w jednym workflow, sekrety w jednym miejscu.
 
@@ -157,7 +159,7 @@ Doszła też zmiana terminu przez pracownika: przy „anuluj i zarezerwuj od now
 
 ## Znane ograniczenia
 
-- Powiadomienia tylko w aplikacji (odświeżanie co 30 s), bez e-maila i pusha.
+- Powiadomienia tylko w otwartej aplikacji (na żywo, w zapasie co 30 s), bez e-maila i pusha.
 - Spóźniony zwrot nie ostrzega następnej osoby ani admina: harmonogram pokazuje rezerwację do planowanej godziny końca, więc w czasie spóźnienia auto wygląda na wolne.
 - Lista oczekujących powiadamia wszystkich naraz: auto bierze, kto pierwszy zarezerwuje.
 - Wygasanie no-show bez crona: przy odczycie i przy nowej rezerwacji.

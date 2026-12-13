@@ -102,7 +102,8 @@
   },
 
   "realtime": {
-    "enabled": false,
+    // Powiadomienia na żywo (migracja 0018); na produkcji Realtime jest włączony domyślnie.
+    "enabled": true,
     // Bind realtime via either IPv4 or IPv6. (default: IPv4)
     // "ip_version": "IPv6",
     // The maximum length in bytes of HTTP request headers. (default: 4096)
