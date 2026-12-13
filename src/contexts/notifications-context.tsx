@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/auth-context";
 import {
   claimWaitlist,
+  expireWaitlist,
   fetchMyWaitlist,
   fetchNotifications,
   leaveWaitlist,
@@ -56,6 +57,8 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
+      // Najpierw porządki: wygasła oferta przechodzi na następną osobę (bez crona).
+      await expireWaitlist();
       const [list, waiting] = await Promise.all([fetchNotifications(), fetchMyWaitlist(user.id)]);
       setNotifications(list);
       setWaitlist(waiting);

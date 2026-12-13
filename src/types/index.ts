@@ -33,6 +33,11 @@ export interface WaitlistEntry {
   created_at: string;
   notified_at: string | null;
   reservation_id: string | null;
+  /** Miejsce w kolejce: kto wcześniej, ten pierwszy dostaje zwolnione auto (0020). */
+  queued_at: string;
+  /** Auto czekające na tę osobę do offer_expires_at (10 min); potem przechodzi dalej. */
+  offered_vehicle_id: string | null;
+  offer_expires_at: string | null;
 }
 
 /**

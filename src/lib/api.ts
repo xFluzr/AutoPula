@@ -34,7 +34,7 @@ function toMessage(error: PostgrestError): string {
         : error.message;
     case "23514":
       // Reguły z triggerów i RPC (godziny, serwis, lista oczekujących) — komunikat po polsku z bazy.
-      for (const prefix of ["trip_hours:", "maintenance:", "waitlist:"]) {
+      for (const prefix of ["trip_hours:", "maintenance:", "waitlist_hold:", "waitlist:"]) {
         if (error.message.startsWith(prefix)) {
           return error.message.slice(prefix.length).trim();
         }
@@ -509,6 +509,11 @@ export async function leaveWaitlist(waitlistId: string): Promise<Result> {
 }
 
 /** Rezerwacja z listy jednym dotknięciem (pierwsze wolne auto w terminie wpisu). */
+/** Porządki listy: minione wpisy wygasają, niewykorzystana oferta (10 min) przechodzi na następną osobę. */
+export async function expireWaitlist(): Promise<void> {
+  await getSupabaseBrowserClient().rpc("expire_waitlist");
+}
+
 export async function claimWaitlist(waitlistId: string): Promise<Result> {
   const { error } = await getSupabaseBrowserClient().rpc("claim_waitlist", {
     p_waitlist_id: waitlistId,
