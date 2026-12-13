@@ -125,7 +125,7 @@ Dostęp dla kont Google z domen w `ALLOWED_EMAIL_DOMAIN`: docelowo tylko `cepixe
 ## Role
 
 - **Pracownik:** widzi zajętość wszystkich aut, rezerwuje (także na kilka dni), odbiera i zwraca auto z odczytem licznika, przedłuża o 30/60 min, anuluje własne rezerwacje. Widzi tylko własne przebiegi.
-- **Administrator:** dodatkowo oznacza auto „w serwisie” na wybrany okres (zaplanowane wyjazdy w tym czasie anulują się same, z powodem), anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny: dla każdego pracownika łączne km i lista wyjazdów (data, auto, cel, liczniki), nieodebrane rezerwacje, eksport CSV (średnik + BOM, otwiera się poprawnie w polskim Excelu).
+- **Administrator:** dodatkowo przenosi auto do serwisu na wybrany okres (zaplanowane wyjazdy w tym czasie anulują się same, z powodem; w zakładce Flota widzi status każdego auta i zaplanowany serwis), anuluje cudze rezerwacje z powodem, widzi wszystkie przebiegi i raport miesięczny: dla każdego pracownika łączne km i lista wyjazdów (data, auto, cel, liczniki), nieodebrane rezerwacje, eksport CSV (średnik + BOM, otwiera się poprawnie w polskim Excelu).
 
 ## Najważniejsze decyzje techniczne
 
