@@ -17,6 +17,8 @@
 --      anulowanie z powodem, no-show (wygasła), serwis — raport za grudzień ma dane.
 --    14–18.12 (nadchodzący): zaplanowane rezerwacje z lukami; 15.12 wszystkie auta zajęte
 --      cały dzień (brak wolnego auta, lista oczekujących), wyjazd kilkudniowy, serwis.
+--      Żeby ten tydzień „żył” (odbiory, zwroty, spóźnienie, no-show), uruchom potem
+--      supabase/demo/tydzien.sql.
 --    Serwis zapisuje się na pierwsze prawdziwe konto admina; bez admina jest pomijany.
 --    Rezerwacja demo, która nachodzi na istniejącą aktywną rezerwację, jest pomijana —
 --    prawdziwych rezerwacji skrypt nie zmienia ani nie anuluje.
@@ -136,7 +138,9 @@ SELECT ('dddddddd-0000-0000-0001-' || lpad(n::text, 12, '0'))::uuid AS id, *
     (209, 'cccccccc-cccc-cccc-cccc-cccccccccccc', 0, 'maintenance', 'booked', '2026-12-17 08:00', '2026-12-17 18:00', NULL, 'Serwis',     NULL, NULL, NULL),
     (210, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 6, 'trip', 'booked', '2026-12-17 08:00', '2026-12-17 12:00', NULL, 'Urząd w Rzeszowie',  NULL, NULL, NULL),
     (211, 'cccccccc-cccc-cccc-cccc-cccccccccccc', 4, 'trip', 'booked', '2026-12-18 08:00', '2026-12-18 12:00', NULL, 'Magazyn Krosno',     NULL, NULL, NULL),
-    (212, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 7, 'trip', 'booked', '2026-12-18 12:00', '2026-12-18 16:00', NULL, 'Hurtownia Rzeszów',  NULL, NULL, NULL)
+    (212, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 7, 'trip', 'booked', '2026-12-18 12:00', '2026-12-18 16:00', NULL, 'Hurtownia Rzeszów',  NULL, NULL, NULL),
+    (213, 'cccccccc-cccc-cccc-cccc-cccccccccccc', 5, 'trip', 'booked', '2026-12-16 12:00', '2026-12-16 18:00', NULL, 'Klient w Rzeszowie', NULL, NULL, NULL),
+    (214, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 6, 'trip', 'booked', '2026-12-18 08:00', '2026-12-18 18:00', NULL, 'Na wszelki wypadek', NULL, NULL, NULL)
   ) AS r(n, vehicle_id, user_n, type, status, planned_start, planned_end, returned_at, purpose, km_start, km_end, cancel_reason);
 
 -- Historyczne liczniki są niższe niż obecny stan aut — sprawdzenie przy wydaniu

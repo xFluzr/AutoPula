@@ -18,7 +18,8 @@ Hasła są w mailu z rozwiązaniem. Administrator ma też widok pracownika (Star
 
 Co warto sprawdzić:
 - **Raport** (Administracja → Raport, Tydzień): 16–22.11.2026 = dane z analizy (1521 km, wykorzystanie 42,9%, 4 nieobsłużone prośby).
-- **Lista oczekujących:** 15.12.2026 wszystkie auta są zajęte cały dzień → „Powiadom mnie, gdy auto się zwolni”. Drugim kontem: Administracja → Rezerwacje → klik w pasek na harmonogramie → „Zwolnij auto” → u pierwszego pojawia się powiadomienie. Jeśli ta data minęła: zajmij wszystkie 3 auta na jeden termin.
+- **Tydzień 14–18.12.2026 „żyje”:** pracownicy demo odbierają i zwracają auta o zaplanowanych godzinach (co 5 min), więc w ciągu dnia widać auta w trasie, wcześniejsze zwroty, spóźnienie (pn 13:00, czw 12:00), no-show (śr 10:30), wyjazd kilkudniowy (śr–czw), serwis (czw) i anulowanie (czw 15:00). Raport tygodnia rośnie na bieżąco.
+- **Lista oczekujących:** wt 15.12 rano wszystkie auta są zajęte → „Powiadom mnie, gdy auto się zwolni” (np. 12:00–14:00). Ok. 11:45 jedno auto wraca wcześniej → powiadomienie. Szybciej: drugim kontem Administracja → Rezerwacje → klik w pasek → „Zwolnij auto”.
 - **7–11.12.2026:** zakończone wyjazdy, spóźniony zwrot, anulowanie, no-show, serwis; historia zmian po kliknięciu rezerwacji.
 
 ## Uruchomienie lokalne (Docker)
@@ -78,7 +79,9 @@ Jednorazowo:
    ```sql
    UPDATE public.profiles SET role = 'admin' WHERE email = 'pracownik1@jakubjaszcz.pl';
    ```
-3. **Dane demo:** `supabase/demo/produkcja.sql` w SQL Editor (po nadaniu admina; można uruchamiać wielokrotnie).
+3. **Dane demo** (SQL Editor, po nadaniu admina; oba można uruchamiać wielokrotnie):
+   - `supabase/demo/produkcja.sql`: konta demo, listopad z analizy, grudzień 7–18.12;
+   - `supabase/demo/tydzien.sql`: odbiory i zwroty kont demo w tygodniu 14–18.12 (pg_cron co 5 min, samo się wyłącza po 19.12). Stan: `SELECT * FROM demo.plan ORDER BY at;`
 
 ## Funkcje
 
