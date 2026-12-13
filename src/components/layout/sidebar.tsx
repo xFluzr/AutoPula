@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { cn } from "@/lib/utils";
 
 const links = [
-  { href: "/", label: "Pulpit", icon: LayoutDashboard },
+  { href: "/", label: "Start", icon: LayoutDashboard },
   { href: "/my-trips", label: "Moje przejazdy", icon: ClipboardList },
   { href: "/admin", label: "Administracja", icon: Shield, adminOnly: true },
 ];
@@ -20,7 +20,7 @@ export function Sidebar() {
   const { user, isAdmin, logout } = useAuth();
 
   return (
-    <aside className="hidden h-dvh w-60 shrink-0 flex-col border-r border-zinc-200 bg-white md:flex">
+    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-zinc-200 bg-white md:flex">
       <div className="px-5 py-5">
         <Logo />
         <p className="mt-1.5 text-xs text-zinc-500">Flota służbowa</p>
@@ -41,7 +41,7 @@ export function Sidebar() {
                 className={cn(
                   "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
                   active
-                    ? "bg-zinc-100 text-zinc-900"
+                    ? "bg-zinc-900 text-white"
                     : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900",
                 )}
               >

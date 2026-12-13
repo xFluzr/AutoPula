@@ -1,67 +1,10 @@
-import { addDays, addHours, isWeekend, setHours, setMinutes } from "date-fns";
+import { addDays, isWeekend } from "date-fns";
 
 // Okno wydawania aut. Tę samą regułę wymusza trigger w bazie (strefa Europe/Warsaw),
 // UI tylko ją podpowiada.
 export const WORK_START_HOUR = 8;
 export const WORK_END_HOUR = 18;
 export const WORK_HOURS_LABEL = "pn–pt, 8:00–18:00";
-
-/** Czy w tej chwili można rozpocząć wyjazd (dzień roboczy, 8:00–17:59). */
-export function isWorkTime(date: Date): boolean {
-  if (isWeekend(date)) return false;
-  const hour = date.getHours();
-  return hour >= WORK_START_HOUR && hour < WORK_END_HOUR;
-}
-
-function workDayEnd(date: Date): Date {
-  return setMinutes(setHours(date, WORK_END_HOUR), 0);
-}
-
-function addWorkDays(date: Date, days: number): Date {
-  let result = date;
-  let left = days;
-  while (left > 0) {
-    result = addDays(result, 1);
-    if (!isWeekend(result)) left -= 1;
-  }
-  return result;
-}
-
-export function suggestStartNow(): string {
-  const now = new Date();
-  now.setSeconds(0, 0);
-  const m = now.getMinutes();
-  if (m > 0 && m <= 30) now.setMinutes(30);
-  else if (m > 30) {
-    now.setHours(now.getHours() + 1);
-    now.setMinutes(0);
-  }
-  return now.toISOString();
-}
-
-export type DurationPreset = "1h" | "2h" | "4h" | "eod" | "multiday";
-
-const PRESET_HOURS: Partial<Record<DurationPreset, number>> = {
-  "1h": 1,
-  "2h": 2,
-  "4h": 4,
-};
-
-/** Koniec rezerwacji dla presetu — nigdy po 18:00 i nigdy w weekend. */
-export function applyDurationPreset(
-  startIso: string,
-  preset: DurationPreset,
-): string {
-  const start = new Date(startIso);
-  const dayEnd = workDayEnd(start);
-  if (preset === "multiday") {
-    return workDayEnd(addWorkDays(start, 2)).toISOString();
-  }
-  const hours = PRESET_HOURS[preset];
-  if (hours === undefined) return dayEnd.toISOString();
-  const end = addHours(start, hours);
-  return (end > dayEnd ? dayEnd : end).toISOString();
-}
 
 // Przepustka dla portiera: od 15 min przed startem; rezerwacja bez odbioru
 // wygasa 30 min po starcie.
@@ -86,4 +29,70 @@ export function passState(
   if (t < from) return { kind: "too_early", from: new Date(from) };
   if (t > start + NO_SHOW_GRACE_MIN * 60_000 || t > end) return { kind: "expired" };
   return { kind: "valid" };
+}
+
+// ---------------------------------------------------------------------------
+// Wybór terminu w formularzu rezerwacji (czas lokalny przeglądarki).
+// Rezerwować można o każdej porze; sam termin musi mieścić się w pn–pt 8:00–18:00.
+// ---------------------------------------------------------------------------
+
+export const SLOT_MINUTES = 30;
+
+/** Kolejne dni robocze od dziś; dziś tylko, jeśli zostało jeszcze ≥ 30 min do 18:00. */
+export function upcomingWorkdays(count: number, now = new Date()): Date[] {
+  const days: Date[] = [];
+  let d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const lastStart = new Date(d);
+  lastStart.setHours(WORK_END_HOUR, -SLOT_MINUTES, 0, 0);
+  if (isWeekend(d) || now >= lastStart) d = addDays(d, 1);
+  while (days.length < count) {
+    if (!isWeekend(d)) days.push(d);
+    d = addDays(d, 1);
+  }
+  return days;
+}
+
+/** Minuty od północy → Date w danym dniu. */
+export function atMinutes(day: Date, minutes: number): Date {
+  const d = new Date(day);
+  d.setHours(0, minutes, 0, 0);
+  return d;
+}
+
+/** Godziny startu co 30 min (8:00–17:30). Dziś: od bieżącego półgodzinnego slotu. */
+export function startSlots(day: Date, now = new Date()): number[] {
+  const slots: number[] = [];
+  for (let m = WORK_START_HOUR * 60; m < WORK_END_HOUR * 60; m += SLOT_MINUTES) {
+    if (atMinutes(day, m + SLOT_MINUTES) > now) slots.push(m);
+  }
+  return slots;
+}
+
+/** Godziny końca co 30 min (do 18:00), późniejsze niż start, jeśli to ten sam dzień. */
+export function endSlots(minAfter: number | null): number[] {
+  const slots: number[] = [];
+  for (let m = WORK_START_HOUR * 60 + SLOT_MINUTES; m <= WORK_END_HOUR * 60; m += SLOT_MINUTES) {
+    if (minAfter == null || m > minAfter) slots.push(m);
+  }
+  return slots;
+}
+
+export function minutesLabel(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+export function isSameLocalDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/** "Dziś", "Jutro" albo "śr 16.12". */
+export function dayLabel(day: Date, now = new Date()): string {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (isSameLocalDay(day, today)) return "Dziś";
+  if (isSameLocalDay(day, addDays(today, 1))) return "Jutro";
+  return day.toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "numeric" });
 }

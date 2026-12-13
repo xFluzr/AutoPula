@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Wrench } from "lucide-react";
 import { formatKm } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchVehicles, setVehicleMaintenance } from "@/lib/api";
@@ -87,7 +88,32 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
         Oznacz auto jako „W serwisie” na wybrany przedział. Kolidujące wyjazdy
         blokuje reguła w bazie.
       </p>
-      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+      {/* Telefon: karty */}
+      <ul className="space-y-2 md:hidden">
+        {loading ? <Skeleton className="h-20 w-full rounded-2xl" /> : null}
+        {loadError ? <li className="text-sm text-rose-700">{loadError}</li> : null}
+        {vehicles.map((v) => (
+          <li
+            key={v.id}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs"
+          >
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-zinc-900">{v.name}</p>
+              <p className="text-xs text-zinc-500">
+                <span className="font-mono">{v.plate_number}</span> ·{" "}
+                {v.current_odometer_km != null ? formatKm(v.current_odometer_km) : "—"}
+              </p>
+            </div>
+            <Button variant="outline" className="h-10 rounded-xl" onClick={() => openService(v)}>
+              <Wrench className="size-4" />
+              Serwis
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      {/* Desktop: tabela */}
+      <div className="hidden overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xs md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -164,7 +190,7 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
               />
             </div>
           </div>
-          <Button className="h-11 w-full" disabled={busy} onClick={submit}>
+          <Button size="touch" className="w-full" disabled={busy} onClick={submit}>
             Zapisz serwis
           </Button>
         </div>

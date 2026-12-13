@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FleetServiceTab } from "@/components/admin/fleet-service-tab";
 import { MonthlyReportTab } from "@/components/admin/monthly-report-tab";
 import { ReservationsTab } from "@/components/admin/reservations-tab";
+import { PageHeader } from "@/components/layout/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/auth-context";
 import { toast } from "sonner";
@@ -37,20 +38,16 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Panel administratora
-        </h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Flota, rezerwacje i raport miesięczny dla księgowości.
-        </p>
-      </div>
+      <PageHeader
+        title="Administracja"
+        description="Raport dla księgowości, rezerwacje i serwis floty."
+      />
 
-      <Tabs defaultValue="fleet">
-        <TabsList className="h-auto flex-wrap">
-          <TabsTrigger value="fleet">Flota i serwis</TabsTrigger>
-          <TabsTrigger value="reservations">Wszystkie rezerwacje</TabsTrigger>
-          <TabsTrigger value="report">Raport miesięczny</TabsTrigger>
+      <Tabs defaultValue="report">
+        <TabsList className="grid h-auto w-full grid-cols-3 sm:inline-flex sm:w-auto">
+          <TabsTrigger value="report" className="py-2">Raport</TabsTrigger>
+          <TabsTrigger value="reservations" className="py-2">Rezerwacje</TabsTrigger>
+          <TabsTrigger value="fleet" className="py-2">Flota</TabsTrigger>
         </TabsList>
         <TabsContent value="fleet" className="mt-4">
           <FleetServiceTab adminId={user.id} onChanged={reload} />
