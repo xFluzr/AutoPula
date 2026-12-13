@@ -200,7 +200,9 @@ describe("5. Row Level Security", () => {
   });
 
   test("pracownik nie nada sobie roli admina", async () => {
-    await as(db, ANNA, "UPDATE profiles SET role = 'admin' WHERE id = $1", [ANNA]);
+    // Bezpośredni UPDATE profili jest odebrany (migracja 0015), rola tylko przez set_user_role.
+    assert.equal(await errorCode(as(db, ANNA, "UPDATE profiles SET role = 'admin' WHERE id = $1", [ANNA])), "42501");
+    assert.equal(await errorCode(as(db, ANNA, "SELECT set_user_role($1, 'admin')", [ANNA])), "42501");
     const { rows } = await db.query("SELECT role FROM profiles WHERE id = $1", [ANNA]);
     assert.equal(rows[0].role, "employee");
   });
@@ -308,13 +310,72 @@ describe("Seed: konta demo i historia tygodnia 16–20.11", () => {
     assert.deepEqual(rows[0], { n: 12, booked: 12, hours: 96 });
   });
 
+  test("4 nieobsłużone prośby z czatu (17 i 19.11) jako wygasła lista oczekujących, 14 h popytu", async () => {
+    const hdb = await createTestDb({ history: true });
+    const { rows } = await hdb.query(`
+      SELECT count(*)::int AS n,
+             count(*) FILTER (WHERE status = 'expired' AND reservation_id IS NULL)::int AS unserved,
+             sum(extract(epoch FROM wanted_end - wanted_start) / 3600)::int AS hours
+        FROM waitlist`);
+    // ANALIZA.md: nieobsłużony popyt z czatu = wt 3 h + 3 h, czw 6 h + 2 h.
+    assert.deepEqual(rows[0], { n: 4, unserved: 4, hours: 14 });
+  });
+
+  test("raport floty: tydzień 16–22.11 = cały tydzień z analizy (42,9%, 1521 km, 4 prośby)", async () => {
+    const hdb = await createTestDb({ history: true });
+    // Dowolny dzień tygodnia wskazuje ten sam tydzień (od poniedziałku).
+    const [mon, sun] = await Promise.all(
+      ["2026-11-16", "2026-11-22"].map(async (d) => {
+        const { rows } = await as(hdb, ADMIN, `SELECT fleet_report('week', '${d}') AS r`);
+        return rows[0].r;
+      }),
+    );
+    assert.deepEqual(mon, sun);
+    assert.deepEqual(mon.period, {
+      kind: "week", start: "2026-11-16", end: "2026-11-22", workdays: 5, capacity_hours: 150,
+    });
+    assert.equal(mon.kpis.total_distance_km, 1521);
+    assert.equal(mon.kpis.trips, 12);
+    assert.equal(mon.kpis.utilization_pct, 42.9); // ANALIZA.md: 64 h 25 m / 150 h
+    assert.equal(mon.kpis.unserved_requests, 4);
+    assert.equal(mon.kpis.unserved_hours, 14);
+    // Wykorzystanie per auto liczone od 50 h (5 dni × 10 h); średnia = wykorzystanie floty.
+    const avg = mon.by_vehicle.reduce((a, v) => a + Number(v.utilization_pct), 0) / mon.by_vehicle.length;
+    assert.ok(Math.abs(avg - 42.9) < 0.1);
+    assert.equal(mon.by_vehicle.reduce((a, v) => a + v.trips, 0), 12);
+  });
+
+  test("raport floty: sąsiedni tydzień pusty, rok i miesiąc liczą ten sam listopad", async () => {
+    const hdb = await createTestDb({ history: true });
+    const report = async (kind, d) =>
+      (await as(hdb, ADMIN, `SELECT fleet_report('${kind}', '${d}') AS r`)).rows[0].r;
+    const prev = await report("week", "2026-11-13");
+    assert.equal(prev.kpis.trips, 0);
+    assert.equal(prev.kpis.utilization_pct, 0);
+    const month = await report("month", "2026-11-30");
+    const year = await report("year", "2026-03-01");
+    assert.deepEqual([month.period.start, month.period.end, month.period.workdays], ["2026-11-01", "2026-11-30", 21]);
+    assert.deepEqual([year.period.start, year.period.end, year.period.workdays], ["2026-01-01", "2026-12-31", 261]);
+    assert.equal(month.kpis.total_distance_km, 1521);
+    assert.equal(year.kpis.total_distance_km, 1521);
+    // monthly_report zostaje dla zgodności i zwraca to samo.
+    const legacy = (await as(hdb, ADMIN, "SELECT monthly_report('2026-11-01') AS r")).rows[0].r;
+    assert.deepEqual(legacy, month);
+  });
+
+  test("raport floty: tylko admin, okres week/month/year", async () => {
+    const hdb = await createTestDb({ history: true });
+    assert.equal(await errorCode(as(hdb, ANNA, "SELECT fleet_report('week', '2026-11-16')")), "42501");
+    assert.equal(await errorCode(as(hdb, ADMIN, "SELECT fleet_report('day', '2026-11-16')")), "22023");
+  });
+
   test("ponowny seed nie dubluje kont ani historii", async () => {
     const hdb = await createTestDb({ history: true });
     await applyMigrations(hdb);
     const { rows } = await hdb.query(
-      "SELECT (SELECT count(*) FROM auth.users)::int AS users, (SELECT count(*) FROM reservations)::int AS res, (SELECT count(*) FROM allowed_email_domains WHERE domain = 'firma.pl')::int AS dom",
+      "SELECT (SELECT count(*) FROM auth.users)::int AS users, (SELECT count(*) FROM reservations)::int AS res, (SELECT count(*) FROM waitlist)::int AS wait, (SELECT count(*) FROM allowed_email_domains WHERE domain = 'firma.pl')::int AS dom",
     );
-    assert.deepEqual(rows[0], { users: 7, res: 24, dom: 1 });
+    assert.deepEqual(rows[0], { users: 7, res: 24, wait: 4, dom: 1 });
   });
 });
 
@@ -542,8 +603,8 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
   test("usuwa konta firma.pl, zakłada demo bez admina, nie rusza prawdziwych danych; idempotentny", async () => {
     // Stan jak na produkcji: seed bez historii, prawdziwy admin, auta już jeździły,
     // prawdziwa rezerwacja na Octavię 15.12 (koliduje z demo).
-    await db.query("UPDATE auth.users SET email = 'szef@cepixel.com' WHERE id = $1", [ADMIN]);
-    await db.query("UPDATE profiles SET email = 'szef@cepixel.com' WHERE id = $1", [ADMIN]);
+    await db.query("UPDATE auth.users SET email = 'szef@jakubjaszcz.pl' WHERE id = $1", [ADMIN]);
+    await db.query("UPDATE profiles SET email = 'szef@jakubjaszcz.pl' WHERE id = $1", [ADMIN]);
     await db.query("UPDATE vehicles SET current_odometer_km = 47000 WHERE id = $1", [CAR]);
     const real = (
       await db.query(
@@ -553,7 +614,7 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
       )
     ).rows[0].id;
     // Domeny jak na produkcji (bez firma.pl) — skrypt ma ich nie zmienić.
-    await db.query("SELECT set_allowed_email_domain('jobiren.com')");
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
     const domains = await one("SELECT array_agg(domain ORDER BY domain) AS d FROM allowed_email_domains");
 
     await db.exec(script);
@@ -566,6 +627,12 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
     );
     assert.deepEqual(demo, { n: 6, admins: 0 });
     assert.equal((await one("SELECT role FROM profiles WHERE id = $1", [ADMIN])).role, "admin");
+    // Konta demo w domenie firmy, w auth.users i w profilu.
+    const onDomain = await one(
+      `SELECT count(*)::int AS n FROM profiles p JOIN auth.users u USING (id)
+        WHERE p.email LIKE 'demo.%@jakubjaszcz.pl' AND u.email = p.email`,
+    );
+    assert.equal(onDomain.n, 6);
 
     // Listopad z zadania: 12 wyjazdów, 1521 km.
     const nov = await one(
@@ -574,6 +641,14 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
         WHERE r.actual_end >= '2026-11-01' AND r.actual_end < '2026-12-01'`,
     );
     assert.deepEqual(nov, { n: 12, km: 1521 });
+
+    // Prośby z czatu: 4 wygasłe wpisy listy oczekujących na kontach demo.
+    const asks = await one(
+      `SELECT count(*)::int AS n, count(*) FILTER (WHERE p.email LIKE 'demo.%')::int AS demo
+         FROM waitlist w JOIN profiles p ON p.id = w.user_id
+        WHERE w.status = 'expired' AND w.wanted_start < '2026-12-01'`,
+    );
+    assert.deepEqual(asks, { n: 4, demo: 4 });
 
     // Grudzień: wszystkie stany do przetestowania.
     const dec = (
@@ -608,6 +683,31 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
     assert.equal(
       (await one("SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_trip_logs_odometer_start'")).tgenabled,
       "O",
+    );
+  });
+
+  test("konta demo z poprzedniej domeny (cepixel/jobiren) przechodzą na nową z całą historią", async () => {
+    await db.query("SELECT set_allowed_email_domain('jakubjaszcz.pl')");
+    // Stan po starej wersji skryptu: te same id, adresy w innej domenie.
+    await db.exec(script.replaceAll("jakubjaszcz.pl", "cepixel.com"));
+    const before = await one(
+      `SELECT count(*)::int AS res FROM reservations WHERE user_id::text LIKE '22222222-%'`,
+    );
+    assert.ok(before.res > 0);
+
+    await db.exec(script);
+
+    const after = await one(
+      `SELECT (SELECT count(*)::int FROM auth.users WHERE id::text LIKE '22222222-%') AS users,
+              (SELECT count(*)::int FROM profiles WHERE email LIKE 'demo.%@cepixel.com') AS old_profiles,
+              (SELECT count(*)::int FROM auth.users WHERE email LIKE 'demo.%@cepixel.com') AS old_auth,
+              (SELECT count(*)::int FROM profiles WHERE email LIKE 'demo.%@jakubjaszcz.pl') AS new_profiles,
+              (SELECT count(*)::int FROM reservations WHERE user_id::text LIKE '22222222-%') AS res`,
+    );
+    assert.deepEqual(after, { users: 6, old_profiles: 0, old_auth: 0, new_profiles: 6, res: before.res });
+    assert.deepEqual(
+      (await one("SELECT array_agg(domain ORDER BY domain) AS d FROM allowed_email_domains")).d,
+      ["jakubjaszcz.pl"],
     );
   });
 });
@@ -862,5 +962,52 @@ describe("12. Lista oczekujących i powiadomienia", () => {
     );
     await as(db, ANNA, "SELECT mark_notifications_read()");
     assert.ok((await notifications(ANNA))[0].read_at);
+  });
+});
+
+describe("13. Role administratora", () => {
+  const role = async (id) => (await db.query("SELECT role FROM profiles WHERE id = $1", [id])).rows[0].role;
+
+  test("admin nadaje i odbiera rolę; zapisuje się kto i kiedy", async () => {
+    await as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA]);
+    assert.equal(await role(ANNA), "admin");
+    const { rows } = await db.query("SELECT role_changed_by, role_changed_at FROM profiles WHERE id = $1", [ANNA]);
+    assert.equal(rows[0].role_changed_by, ADMIN);
+    assert.ok(rows[0].role_changed_at);
+
+    // Nowy admin ma pełne uprawnienia, w tym nadawanie ról.
+    await as(db, ANNA, "SELECT set_user_role($1, 'admin')", [PIOTR]);
+    assert.equal(await role(PIOTR), "admin");
+    await as(db, ANNA, "SELECT set_user_role($1, 'employee')", [PIOTR]);
+    assert.equal(await role(PIOTR), "employee");
+    // Ponowne ustawienie tej samej roli nic nie robi (bez błędu).
+    await as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA]);
+  });
+
+  test("admin nie odbierze roli sobie, więc w bazie zawsze zostaje admin", async () => {
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'employee')", [ADMIN])), "23514");
+    assert.equal(await role(ADMIN), "admin");
+    // Dwóch adminów: każdy może odebrać rolę drugiemu, ale nie sobie.
+    await as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ANNA]);
+    await as(db, ANNA, "SELECT set_user_role($1, 'employee')", [ADMIN]);
+    assert.equal(await role(ADMIN), "employee");
+    assert.equal(await errorCode(as(db, ANNA, "SELECT set_user_role($1, 'employee')", [ANNA])), "23514");
+    assert.equal(
+      (await db.query("SELECT count(*)::int AS n FROM profiles WHERE role = 'admin'")).rows[0].n,
+      1,
+    );
+    // Były admin nie ma już uprawnień.
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [ADMIN])), "42501");
+  });
+
+  test("konto demo nie zostanie adminem; zła rola i brak konta odrzucone", async () => {
+    await db.query("UPDATE profiles SET email = 'demo.piotr@jakubjaszcz.pl' WHERE id = $1", [PIOTR]);
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'admin')", [PIOTR])), "23514");
+    assert.equal(await role(PIOTR), "employee");
+    assert.equal(await errorCode(as(db, ADMIN, "SELECT set_user_role($1, 'owner')", [ANNA])), "22023");
+    assert.equal(
+      await errorCode(as(db, ADMIN, "SELECT set_user_role('00000000-0000-0000-0000-000000000099', 'admin')")),
+      "P0002",
+    );
   });
 });

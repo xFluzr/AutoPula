@@ -4,11 +4,14 @@
 --
 -- Co robi:
 -- 1. Usuwa konta demo @firma.pl z seeda razem z ich rezerwacjami i przejazdami.
--- 2. Zakłada konta demo na domenach firmy (cepixel.com, jobiren.com) z prefiksem "demo.".
+-- 2. Zakłada konta demo na domenie firmy (jakubjaszcz.pl) z prefiksem "demo.".
+--    Konta demo z wcześniejszej wersji skryptu (cepixel.com, jobiren.com) przenosi na nią,
+--    razem z ich historią.
 --    Prefiks jest celowy: Supabase łączy konta po adresie e-mail, więc demo na adresie
 --    prawdziwej osoby oddałoby jej to konto przy logowaniu przez Google. Z tego samego
 --    powodu żadne konto demo nie jest adminem. Konta nie mają hasła ani tożsamości Google.
--- 3. Listopad 16–20.11.2026: 12 wyjazdów z arkusza z zadania (ANALIZA.md), z licznikami.
+-- 3. Listopad 16–20.11.2026: 12 wyjazdów z arkusza z zadania (ANALIZA.md), z licznikami,
+--    oraz 4 nieobsłużone prośby z czatu (17 i 19.11) jako wygasłe wpisy listy oczekujących.
 -- 4. Grudzień, dwa tygodnie do testowania wszystkich funkcji:
 --    7–11.12 (przeszły): zakończone wyjazdy, spóźniony zwrot, wyjazd kilkudniowy,
 --      anulowanie z powodem, no-show (wygasła), serwis — raport za grudzień ma dane.
@@ -38,18 +41,26 @@ DELETE FROM public.allowed_email_domains WHERE domain = 'firma.pl';
 -- 2. Nowe konta demo ------------------------------------------------------------------
 CREATE TEMP TABLE demo_users (n int, id uuid, email text, full_name text) ON COMMIT DROP;
 INSERT INTO demo_users VALUES
-  (1, '22222222-0000-0000-0000-000000000001', 'demo.anna@cepixel.com',   'Anna K.'),
-  (2, '22222222-0000-0000-0000-000000000002', 'demo.piotr@jobiren.com',  'Piotr M.'),
-  (4, '22222222-0000-0000-0000-000000000004', 'demo.marek@jobiren.com',  'Marek W.'),
-  (5, '22222222-0000-0000-0000-000000000005', 'demo.tomasz@cepixel.com', 'Tomasz R.'),
-  (6, '22222222-0000-0000-0000-000000000006', 'demo.ewa@jobiren.com',    'Ewa S.'),
-  (7, '22222222-0000-0000-0000-000000000007', 'demo.kasia@cepixel.com',  'Kasia L.');
+  (1, '22222222-0000-0000-0000-000000000001', 'demo.anna@jakubjaszcz.pl',   'Anna K.'),
+  (2, '22222222-0000-0000-0000-000000000002', 'demo.piotr@jakubjaszcz.pl',  'Piotr M.'),
+  (4, '22222222-0000-0000-0000-000000000004', 'demo.marek@jakubjaszcz.pl',  'Marek W.'),
+  (5, '22222222-0000-0000-0000-000000000005', 'demo.tomasz@jakubjaszcz.pl', 'Tomasz R.'),
+  (6, '22222222-0000-0000-0000-000000000006', 'demo.ewa@jakubjaszcz.pl',    'Ewa S.'),
+  (7, '22222222-0000-0000-0000-000000000007', 'demo.kasia@jakubjaszcz.pl',  'Kasia L.');
 
 -- Trigger on_auth_user_created wpuszcza tylko dozwolone domeny: na czas skryptu dopuszczamy
--- obie, a dodane tylko na chwilę usuwamy na końcu bloku.
+-- domenę kont demo, a jeśli była dodana tylko na chwilę, usuwamy ją na końcu bloku.
 CREATE TEMP TABLE had_domains ON COMMIT DROP AS SELECT domain FROM public.allowed_email_domains;
-INSERT INTO public.allowed_email_domains (domain) VALUES ('cepixel.com'), ('jobiren.com')
+INSERT INTO public.allowed_email_domains (domain) VALUES ('jakubjaszcz.pl')
 ON CONFLICT DO NOTHING;
+
+-- Konta demo z poprzedniej wersji skryptu (te same id, inna domena): nowy adres, historia zostaje.
+UPDATE auth.users u SET email = d.email, updated_at = now()
+  FROM demo_users d
+ WHERE u.id = d.id AND u.email <> d.email;
+UPDATE public.profiles p SET email = d.email
+  FROM demo_users d
+ WHERE p.id = d.id AND p.email <> d.email;
 
 INSERT INTO auth.users (
   instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -171,6 +182,25 @@ ON CONFLICT (reservation_id) DO NOTHING;
 
 ALTER TABLE public.trip_logs ENABLE TRIGGER trg_trip_logs_odometer_start;
 
+-- Prośby z czatu 17 i 19.11 (z zadania): nikt ich nie obsłużył, bo w arkuszu wszystkie auta
+-- były zajęte. Lista oczekujących ze statusem 'expired' (termin minął bez rezerwacji).
+-- Według analizy każdą dało się obsłużyć dzięki wcześniejszym zwrotom.
+INSERT INTO public.waitlist (id, user_id, vehicle_id, wanted_start, wanted_end, purpose, status, created_at)
+SELECT ('dddddddd-0000-0000-0002-' || lpad(c.n::text, 12, '0'))::uuid,
+       u.id, NULL,
+       (c.wanted_start || ' Europe/Warsaw')::timestamptz,
+       (c.wanted_end   || ' Europe/Warsaw')::timestamptz,
+       c.purpose, 'expired',
+       (c.asked_at     || ' Europe/Warsaw')::timestamptz
+  FROM (VALUES
+    (1, 4, '2026-11-17 13:00', '2026-11-17 16:00', 'Magazyn Krosno',     '2026-11-17 09:00'),
+    (2, 1, '2026-11-17 14:00', '2026-11-17 17:00', 'Klient w Rzeszowie', '2026-11-17 09:00'),
+    (3, 2, '2026-11-19 11:00', '2026-11-19 17:00', 'Oddział firmy',      '2026-11-19 09:00'),
+    (4, 7, '2026-11-19 13:00', '2026-11-19 15:00', 'Klient w Rzeszowie', '2026-11-19 09:00')
+  ) AS c(n, user_n, wanted_start, wanted_end, purpose, asked_at)
+  JOIN demo_users u ON u.n = c.user_n
+ON CONFLICT (id) DO NOTHING;
+
 -- 5. Liczniki aut: co najmniej stan po ostatnim przejeździe demo (nigdy w dół).
 UPDATE public.vehicles v
    SET current_odometer_km = m.km
@@ -190,4 +220,6 @@ SELECT (SELECT count(*) FROM public.profiles WHERE email LIKE '%@firma.pl')     
        (SELECT sum(distance_km) FROM public.trip_logs t
           JOIN public.reservations r ON r.id = t.reservation_id
          WHERE r.actual_end >= '2026-11-01' AND r.actual_end < '2026-12-01')        AS km_listopad,
+       (SELECT count(*) FROM public.waitlist
+         WHERE id::text LIKE 'dddddddd-0000-0000-0002-%')                           AS prosby_z_czatu,
        (SELECT array_agg(current_odometer_km ORDER BY id) FROM public.vehicles)     AS liczniki_aut;

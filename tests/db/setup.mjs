@@ -68,9 +68,10 @@ export async function createTestDb({ tripHours = false, history = false } = {}) 
   }
   await db.query("SELECT public.set_allowed_email_domain($1)", [DOMAIN]);
   // Konta ANNA, PIOTR i ADMIN (rola admin) tworzy seed.sql.
-  // Historia 16–20.11 z seeda przeszkadza testom liczącym wiersze — usuwamy ją, chyba że test jej potrzebuje.
+  // Historia 16–20.11 i prośby z czatu z seeda przeszkadzają testom liczącym wiersze — usuwamy ją, chyba że test jej potrzebuje.
   if (!history) {
     await db.exec(`
+      DELETE FROM public.waitlist;
       DELETE FROM public.trip_logs;
       DELETE FROM public.reservations;
     `);

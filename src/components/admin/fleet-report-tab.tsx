@@ -1,24 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Download } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchMonthlyReport, fetchMonthlyTrips, type MonthlyTrip } from "@/lib/api";
+import { fetchFleetReport, fetchReportTrips, type ReportTrip } from "@/lib/api";
 import { formatKm } from "@/lib/format";
+import {
+  REPORT_PERIODS,
+  dayParam,
+  periodBounds,
+  periodLabel,
+  shiftPeriod,
+  type ReportPeriod,
+} from "@/lib/report-period";
 import { cn } from "@/lib/utils";
-import type { MonthlyReportKpis, MonthlyVehicleSummary } from "@/types";
-
-function currentMonthValue() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function monthLabel(month: string) {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(y, m - 1, 1).toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
-}
+import type { ReportKpis, ReportPeriodInfo, ReportVehicleSummary } from "@/types";
 
 /** CSV pod polskiego Excela: średnik jako separator i BOM, żeby ogonki się nie rozsypały. */
 function downloadCsv(filename: string, rows: (string | number)[][]) {
@@ -43,7 +41,7 @@ type UserReport = {
   user_id: string;
   name: string;
   km: number;
-  trips: MonthlyTrip[];
+  trips: ReportTrip[];
   cars: { name: string; km: number }[];
   noShows: number;
 };
@@ -154,21 +152,26 @@ function UserCard({ report, defaultOpen }: { report: UserReport; defaultOpen: bo
   );
 }
 
-export function MonthlyReportTab() {
-  const [month, setMonth] = useState(currentMonthValue);
+/** Raport floty: przebiegi i wykorzystanie aut za tydzień, miesiąc albo rok. */
+export function FleetReportTab() {
+  const [period, setPeriod] = useState<ReportPeriod>("month");
+  const [anchor, setAnchor] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
-  const [kpis, setKpis] = useState<MonthlyReportKpis | null>(null);
-  const [byVehicle, setByVehicle] = useState<MonthlyVehicleSummary[]>([]);
-  const [trips, setTrips] = useState<MonthlyTrip[]>([]);
+  const [info, setInfo] = useState<ReportPeriodInfo | null>(null);
+  const [kpis, setKpis] = useState<ReportKpis | null>(null);
+  const [byVehicle, setByVehicle] = useState<ReportVehicleSummary[]>([]);
+  const [trips, setTrips] = useState<ReportTrip[]>([]);
   const [noShows, setNoShows] = useState<Record<string, number>>({});
   const [userFilter, setUserFilter] = useState("all");
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.all([fetchMonthlyReport(month), fetchMonthlyTrips(month)])
+    const { from, to } = periodBounds(period, anchor);
+    Promise.all([fetchFleetReport(period, dayParam(from)), fetchReportTrips(from, to)])
       .then(([report, detail]) => {
         if (cancelled) return;
+        setInfo(report.period);
         setKpis(report.kpis);
         setByVehicle(report.byVehicle);
         setTrips(detail.trips);
@@ -176,6 +179,7 @@ export function MonthlyReportTab() {
       })
       .catch((e: unknown) => {
         if (cancelled) return;
+        setInfo(null);
         setKpis(null);
         setByVehicle([]);
         setTrips([]);
@@ -188,7 +192,10 @@ export function MonthlyReportTab() {
     return () => {
       cancelled = true;
     };
-  }, [month]);
+  }, [period, anchor]);
+
+  const label = periodLabel(period, anchor);
+  const isCurrent = periodBounds(period, anchor).from.getTime() === periodBounds(period, new Date()).from.getTime();
 
   const users = useMemo<UserReport[]>(() => {
     const map = new Map<string, UserReport>();
@@ -216,7 +223,7 @@ export function MonthlyReportTab() {
 
   function exportCsv() {
     const rows: (string | number)[][] = [
-      [`Raport przejazdów — ${monthLabel(month)}`],
+      [`Raport floty — ${label}`],
       [],
       ["Pracownik", "Data", "Wydanie", "Zwrot", "Auto", "Rejestracja", "Cel", "Licznik start", "Licznik koniec", "Km"],
     ];
@@ -239,28 +246,73 @@ export function MonthlyReportTab() {
       rows.push([]);
     }
     rows.push(["Podsumowanie per auto"]);
-    rows.push(["Auto", "Km", "Godziny zarezerwowane", "Godziny faktyczne"]);
-    for (const v of byVehicle) rows.push([v.vehicle_name, v.distance_km, v.reserved_hours, v.actual_hours]);
+    rows.push(["Auto", "Km", "Wyjazdy", "Godziny zarezerwowane", "Godziny faktyczne", "Wykorzystanie %"]);
+    for (const v of byVehicle) {
+      rows.push([v.vehicle_name, v.distance_km, v.trips, v.reserved_hours, v.actual_hours, v.utilization_pct]);
+    }
     rows.push([]);
     rows.push(["Łączny przebieg floty", kpis?.total_distance_km ?? ""]);
     rows.push(["Wykorzystanie aut %", kpis?.utilization_pct ?? ""]);
     rows.push(["Puste blokady %", kpis?.empty_blocks_pct ?? ""]);
     rows.push(["Nieodebrane rezerwacje", totalNoShows]);
-    downloadCsv(`autopula-raport-${month}.csv`, rows);
+    rows.push(["Nieobsłużone prośby (lista oczekujących)", kpis?.unserved_requests ?? ""]);
+    downloadCsv(`autopula-raport-${period}-${dayParam(periodBounds(period, anchor).from)}.csv`, rows);
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xs sm:flex-row sm:items-end">
-        <label className="flex-1 space-y-1.5">
-          <span className="text-xs font-medium text-zinc-500">Miesiąc</span>
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => e.target.value && setMonth(e.target.value)}
-            className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium"
-          />
-        </label>
+      <div className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-3 shadow-xs lg:flex-row lg:items-end">
+        <div className="flex-1 space-y-1.5">
+          <span className="text-xs font-medium text-zinc-500">Okres</span>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div role="radiogroup" aria-label="Okres raportu" className="grid grid-cols-3 rounded-xl bg-zinc-100 p-1 sm:w-64">
+              {REPORT_PERIODS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={period === p.id}
+                  onClick={() => setPeriod(p.id)}
+                  className={cn(
+                    "h-9 rounded-lg text-sm font-medium transition-colors",
+                    period === p.id ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500 hover:text-zinc-900",
+                  )}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-1 items-center gap-1">
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl"
+                aria-label="Poprzedni okres"
+                onClick={() => setAnchor((a) => shiftPeriod(period, a, -1))}
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <button
+                type="button"
+                onClick={() => setAnchor(new Date())}
+                title="Wróć do bieżącego okresu"
+                className="h-11 min-w-0 flex-1 truncate rounded-xl px-2 text-sm font-semibold text-zinc-900 first-letter:uppercase hover:bg-zinc-50"
+              >
+                {label}
+                {isCurrent ? <span className="ml-1.5 font-normal text-zinc-400">(bieżący)</span> : null}
+              </button>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0 rounded-xl"
+                aria-label="Następny okres"
+                onClick={() => setAnchor((a) => shiftPeriod(period, a, 1))}
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
         <label className="flex-1 space-y-1.5">
           <span className="text-xs font-medium text-zinc-500">Pracownik</span>
           <select
@@ -283,15 +335,19 @@ export function MonthlyReportTab() {
       </div>
 
       {loading || !kpis ? (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          {[1, 2, 3, 4, 5].map((i) => (
             <Skeleton key={i} className="h-24 rounded-2xl" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi label="Przebieg floty" value={formatKm(kpis.total_distance_km)} hint={`${trips.length} wyjazdów`} />
-          <Kpi label="Wykorzystanie aut" value={`${kpis.utilization_pct.toFixed(1)}%`} hint="faktyczne h / 8–18 w dni robocze" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Kpi label="Przebieg floty" value={formatKm(kpis.total_distance_km)} hint={`${kpis.trips} wyjazdów`} />
+          <Kpi
+            label="Wykorzystanie aut"
+            value={`${kpis.utilization_pct.toFixed(1)}%`}
+            hint={info ? `jazda / ${info.capacity_hours} h dostępnych (${info.workdays} dni rob. × 8–18)` : undefined}
+          />
           <Kpi
             label="Puste blokady"
             value={`${kpis.empty_blocks_pct.toFixed(1)}%`}
@@ -304,19 +360,29 @@ export function MonthlyReportTab() {
             hint="rezerwacje wygasłe po 30 min"
             tone={totalNoShows > 0 ? "text-rose-700" : undefined}
           />
+          <Kpi
+            label="Nieobsłużone prośby"
+            value={String(kpis.unserved_requests)}
+            hint={
+              kpis.unserved_requests > 0
+                ? `${kpis.unserved_hours} h popytu bez auta (lista oczekujących)`
+                : "lista oczekujących: wszyscy obsłużeni"
+            }
+            tone={kpis.unserved_requests > 0 ? "text-rose-700" : undefined}
+          />
         </div>
       )}
 
       <section className="space-y-3">
         <div className="flex items-baseline justify-between">
           <h3 className="text-sm font-semibold text-zinc-900">Przejazdy pracowników</h3>
-          <p className="text-xs text-zinc-500 first-letter:uppercase">{monthLabel(month)}</p>
+          <p className="text-xs text-zinc-500 first-letter:uppercase">{label}</p>
         </div>
         {loading ? (
           <Skeleton className="h-40 rounded-2xl" />
         ) : visible.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-4 py-12 text-center text-sm text-zinc-500">
-            Brak zakończonych wyjazdów w tym miesiącu.
+            Brak zakończonych wyjazdów w tym okresie.
           </div>
         ) : (
           <ul className="space-y-3">
@@ -332,21 +398,27 @@ export function MonthlyReportTab() {
         <div className="grid gap-3 sm:grid-cols-3">
           {byVehicle.map((v) => (
             <div key={v.vehicle_id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs">
-              <p className="font-semibold text-zinc-900">{v.vehicle_name}</p>
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="truncate font-semibold text-zinc-900">{v.vehicle_name}</p>
+                <p className="shrink-0 text-xs text-zinc-500">{v.trips} wyjazdów</p>
+              </div>
               <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKm(v.distance_km)}</p>
               <div className="mt-3 space-y-1.5">
-                <div className="flex justify-between text-xs text-zinc-500">
-                  <span>Użyte {v.actual_hours} h</span>
-                  <span>z {v.reserved_hours} h zarezerwowanych</span>
+                <div className="flex justify-between text-xs">
+                  <span className="font-medium text-zinc-900">Wykorzystanie {v.utilization_pct.toFixed(1)}%</span>
+                  <span className="text-zinc-500">
+                    {v.actual_hours} h z {info ? info.capacity_hours / Math.max(byVehicle.length, 1) : "—"} h
+                  </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
                   <div
                     className="h-full rounded-full bg-zinc-900"
-                    style={{
-                      width: `${v.reserved_hours > 0 ? Math.min(100, (v.actual_hours / v.reserved_hours) * 100) : 0}%`,
-                    }}
+                    style={{ width: `${Math.min(100, v.utilization_pct)}%` }}
                   />
                 </div>
+                <p className="text-xs text-zinc-400">
+                  Zarezerwowane {v.reserved_hours} h, użyte {v.actual_hours} h
+                </p>
               </div>
             </div>
           ))}

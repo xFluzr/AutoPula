@@ -3,6 +3,10 @@
 
 import type {
   AppNotification,
+  ReportKpis,
+  ReportPeriodInfo,
+  ReportUserSummary,
+  ReportVehicleSummary,
   ReservationEventAction,
   ReservationEventActorRole,
   ReservationStatus,
@@ -17,6 +21,8 @@ type ProfileRow = {
   full_name: string;
   role: Role;
   created_at: string;
+  role_changed_at: string | null;
+  role_changed_by: string | null;
 };
 
 type VehicleRow = {
@@ -70,8 +76,8 @@ export type Database = {
     Tables: {
       profiles: {
         Row: ProfileRow;
-        Insert: Omit<ProfileRow, "role" | "created_at"> &
-          Partial<Pick<ProfileRow, "role" | "created_at">>;
+        Insert: Omit<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by"> &
+          Partial<Pick<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by">>;
         Update: Partial<ProfileRow>;
         Relationships: [];
       };
@@ -183,6 +189,10 @@ export type Database = {
     Views: Record<never, never>;
     Functions: {
       is_admin: { Args: Record<never, never>; Returns: boolean };
+      set_user_role: {
+        Args: { p_user_id: string; p_role: "employee" | "admin" };
+        Returns: undefined;
+      };
       expire_no_shows: {
         Args: Record<never, never>;
         Returns: number;
@@ -214,9 +224,13 @@ export type Database = {
       leave_waitlist: { Args: { p_waitlist_id: string }; Returns: undefined };
       claim_waitlist: { Args: { p_waitlist_id: string }; Returns: string };
       mark_notifications_read: { Args: Record<never, never>; Returns: undefined };
+      fleet_report: {
+        Args: { p_period: string; p_day: string };
+        Returns: FleetReportJson;
+      };
       monthly_report: {
         Args: { p_month: string };
-        Returns: MonthlyReportJson;
+        Returns: FleetReportJson;
       };
     };
     Enums: Record<never, never>;
@@ -224,24 +238,9 @@ export type Database = {
   };
 };
 
-export type MonthlyReportJson = {
-  kpis: {
-    total_distance_km: number;
-    utilization_pct: number;
-    empty_blocks_pct: number;
-  };
-  by_vehicle: {
-    vehicle_id: string;
-    vehicle_name: string;
-    distance_km: number;
-    reserved_hours: number;
-    actual_hours: number;
-  }[];
-  by_user: {
-    user_id: string;
-    full_name: string;
-    distance_km: number;
-    reserved_hours: number;
-    actual_hours: number;
-  }[];
+export type FleetReportJson = {
+  period: AsRow<ReportPeriodInfo>;
+  kpis: AsRow<ReportKpis>;
+  by_vehicle: AsRow<ReportVehicleSummary>[];
+  by_user: AsRow<ReportUserSummary>[];
 };

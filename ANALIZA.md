@@ -48,7 +48,7 @@ Wszystkie 4 prośby z czatu dało się obsłużyć obecnymi autami, bo auta wrac
 
 1. Zwrot zwalnia slot od razu (stan licznika w telefonie).
 2. Rezerwacja <30 s, krótkie domyślne przedziały, „Przedłuż o 30/60 min”.
-3. Raport miesięczny dla każdego pracownika: łączne km, każdy wyjazd (data, auto, cel, liczniki), godziny zarezerwowane vs faktyczne, nieodebrane rezerwacje.
+3. Raport za tydzień, miesiąc lub rok: przebieg i wykorzystanie każdego auta, nieobsłużone prośby; dla każdego pracownika łączne km, każdy wyjazd (data, auto, cel, liczniki), godziny zarezerwowane vs faktyczne, nieodebrane rezerwacje.
 
 ## 3. Scenariusz awarii: 2 auta
 
@@ -62,7 +62,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 2 | Spóźnienie, ktoś czeka | Zapis zwrotu bez blokady, ostrzeżenie dla następnej osoby i admina |
 | 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
 | 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
-| 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg miesiąca zakończenia |
+| 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg okresu zakończenia |
 | 6 | Auto w serwisie | Wpis `maintenance`; zaplanowane wyjazdy w tym czasie anulowane automatycznie (trigger) z powodem i terminem serwisu; auto w trasie blokuje zapis serwisu |
 | 7 | Admin anuluje cudzą | Status `cancelled`, kto/kiedy/dlaczego |
 | 8 | Licznik cofnięty | Odrzucone w bazie; formularz podpowiada ostatni stan |
@@ -76,6 +76,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 16 | Rezerwacja na jutro założona dziś wieczorem | Dozwolona: rezerwować można o każdej porze, termin musi mieścić się w pn–pt 8–18. Odbiór najwcześniej 15 min przed startem (RPC), więc nie da się wejść w cudzy przedział |
 | 17 | Spór „kto anulował / przedłużył?” | Historia zmian rezerwacji w bazie (trigger): kto, kiedy, co; wygaśnięcie jako „System” |
 | 18 | Wszystkie auta zajęte w wybranym terminie | Lista oczekujących: powiadomienie w aplikacji, gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot); rezerwacja jednym dotknięciem, kto pierwszy ten jedzie |
+| 19 | Odejście / zastępstwo administratora | Admin nadaje rolę innym w aplikacji; sobie roli nie odbierze, więc zawsze zostaje co najmniej jeden admin; konta demo nie mogą być adminem |
 
 ## 5. Model danych
 
@@ -102,7 +103,7 @@ Kluczowe ograniczenia:
 
 ## 6. Zakres MVP
 
-**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → wolne auto; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina, historia zmian rezerwacji, lista oczekujących z powiadomieniem w aplikacji, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → wolne auto; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie, wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina (zwalnianie auta kliknięciem w harmonogram, nadawanie ról), historia zmian rezerwacji, lista oczekujących z powiadomieniem w aplikacji, raport per pracownik (km, cele, auta) + CSV dla Excela, migracje, testy CI.
 
 **Nie budujemy:** GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki.
 
