@@ -11,15 +11,16 @@ Logowanie przez Google, tylko konta `@jakubjaszcz.pl`.
 
 | Konto | Rola |
 |-------|------|
-| `pracownik1@jakubjaszcz.pl` | administrator |
-| `pracownik2@jakubjaszcz.pl` | administrator |
+| `pracownik1@jakubjaszcz.pl` | pracownik |
+| `pracownik2@jakubjaszcz.pl` | administrator (ma też widok pracownika) |
 
-Hasła są w mailu z rozwiązaniem. Administrator ma też widok pracownika (Start, Moje przejazdy).
+Hasła są w mailu z rozwiązaniem. Admin może nadać rolę innym kontom z domeny: Administracja → Użytkownicy.
 
 Co warto sprawdzić:
 - **Raport** (Administracja → Raport, Tydzień): 16–22.11.2026 = dane z analizy (1521 km, wykorzystanie 42,9%, 4 nieobsłużone prośby).
 - **Tydzień 14–18.12.2026 „żyje”:** pracownicy demo odbierają i zwracają auta o zaplanowanych godzinach (co 5 min), więc w ciągu dnia widać auta w trasie, wcześniejsze zwroty, spóźnienie (pn 13:00, czw 12:00), no-show (śr 10:30), wyjazd kilkudniowy (śr–czw), serwis (czw) i anulowanie (czw 15:00). Raport tygodnia rośnie na bieżąco.
-- **Lista oczekujących:** wt 15.12 rano wszystkie auta są zajęte → „Powiadom mnie, gdy auto się zwolni” (np. 12:00–14:00). Ok. 11:45 jedno auto wraca wcześniej → powiadomienie. Szybciej: drugim kontem Administracja → Rezerwacje → klik w pasek → „Zwolnij auto”.
+- **Rezerwacja i zmiana terminu** (`pracownik1`): pasek wolnych godzin w formularzu, potem „Zmień termin” na karcie rezerwacji.
+- **Lista oczekujących:** wt 15.12 rano wszystkie auta są zajęte → `pracownik1`: „Powiadom mnie, gdy auto się zwolni” (np. 12:00–14:00). Ok. 11:45 jedno auto wraca wcześniej → powiadomienie. Szybciej: `pracownik2` → Administracja → Rezerwacje → klik w pasek → „Zwolnij auto”.
 - **7–11.12.2026:** zakończone wyjazdy, spóźniony zwrot, anulowanie, no-show, serwis; historia zmian po kliknięciu rezerwacji.
 
 ## Uruchomienie lokalne (Docker)
@@ -77,7 +78,7 @@ Jednorazowo:
 1. **Google OAuth:** klient „Web application” w Google Cloud z redirectem `https://<projekt>.supabase.co/auth/v1/callback`; w Supabase → Authentication → Providers → Google wklej Client ID i Secret; Site URL i Redirect URLs = adres aplikacji.
 2. **Pierwszy admin** (po jego pierwszym logowaniu, SQL Editor). Kolejnych nadaje się w Administracja → Użytkownicy.
    ```sql
-   UPDATE public.profiles SET role = 'admin' WHERE email = 'pracownik1@jakubjaszcz.pl';
+   UPDATE public.profiles SET role = 'admin' WHERE email = 'pracownik2@jakubjaszcz.pl';
    ```
 3. **Dane demo** (SQL Editor, po nadaniu admina; oba można uruchamiać wielokrotnie):
    - `supabase/demo/produkcja.sql`: konta demo, listopad z analizy, grudzień 7–18.12;
