@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ReservationHistory } from "@/components/fleet/reservation-history";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,13 +31,16 @@ import type { ReservationWithMeta } from "@/types";
 
 type Props = {
   reservations: ReservationWithMeta[];
+  /** Zalogowany admin — jego wpisy w historii podpisujemy „Ty”. */
+  viewerId: string;
   onChanged: () => void;
 };
 
-export function ReservationsTab({ reservations, onChanged }: Props) {
+export function ReservationsTab({ reservations, viewerId, onChanged }: Props) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string>("all");
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [historyOf, setHistoryOf] = useState<ReservationWithMeta | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -118,8 +122,11 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
                     {st.label}
                   </Badge>
                 </div>
-                {canCancel ? (
-                  <div className="mt-2 flex justify-end">
+                <div className="mt-2 flex justify-end gap-1">
+                  <Button variant="ghost" className="h-10" onClick={() => setHistoryOf(r)}>
+                    Historia
+                  </Button>
+                  {canCancel ? (
                     <Button
                       variant="ghost"
                       className="h-10 text-rose-700 hover:bg-rose-50"
@@ -130,8 +137,8 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
                     >
                       Anuluj
                     </Button>
-                  </div>
-                ) : null}
+                  ) : null}
+                </div>
               </li>
             );
           })
@@ -185,7 +192,10 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
                         {RESERVATION_STATUS[r.status].label}
                       </Badge>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="space-x-1 text-right whitespace-nowrap">
+                      <Button size="sm" variant="ghost" onClick={() => setHistoryOf(r)}>
+                        Historia
+                      </Button>
                       {canCancel ? (
                         <Button
                           size="sm"
@@ -197,9 +207,7 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
                         >
                           Anuluj
                         </Button>
-                      ) : (
-                        <span className="text-xs text-zinc-400">—</span>
-                      )}
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 );
@@ -208,6 +216,19 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
           </TableBody>
         </Table>
       </div>
+
+      <ResponsiveSheet
+        open={Boolean(historyOf)}
+        onOpenChange={(o) => !o && setHistoryOf(null)}
+        title="Historia zmian"
+        description={
+          historyOf
+            ? `${historyOf.type === "maintenance" ? "Serwis" : historyOf.user?.full_name ?? ""} · ${historyOf.vehicle?.name ?? ""} · ${formatDateTime(historyOf.planned_start)}`
+            : ""
+        }
+      >
+        {historyOf ? <ReservationHistory reservationId={historyOf.id} viewerId={viewerId} /> : null}
+      </ResponsiveSheet>
 
       <ResponsiveSheet
         open={Boolean(cancelId)}

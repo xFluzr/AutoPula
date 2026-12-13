@@ -9,6 +9,31 @@ export type ReservationStatus =
 
 export type ReservationType = "trip" | "maintenance";
 
+export type ReservationEventAction =
+  | "created"
+  | "picked_up"
+  | "returned"
+  | "extended"
+  | "rescheduled"
+  | "cancelled"
+  | "expired"
+  | "changed";
+
+export type ReservationEventActorRole = "employee" | "admin" | "system";
+
+/** Wpis historii rezerwacji (tabela reservation_events, zapisuje go trigger w bazie). */
+export interface ReservationEvent {
+  id: number;
+  reservation_id: string;
+  at: string;
+  actor_id: string | null;
+  actor_role: ReservationEventActorRole;
+  action: ReservationEventAction;
+  details: Record<string, unknown>;
+  /** Imię i nazwisko autora — tylko gdy RLS pozwala odczytać jego profil (admin, sam autor). */
+  actor_name: string | null;
+}
+
 export type VehicleAvailabilityStatus =
   | "available"
   | "in_use"

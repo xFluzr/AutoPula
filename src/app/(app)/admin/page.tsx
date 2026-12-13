@@ -53,7 +53,7 @@ export default function AdminPage() {
           <FleetServiceTab adminId={user.id} onChanged={reload} />
         </TabsContent>
         <TabsContent value="reservations" className="mt-4">
-          <ReservationsTab reservations={reservations} onChanged={reload} />
+          <ReservationsTab reservations={reservations} viewerId={user.id} onChanged={reload} />
         </TabsContent>
         <TabsContent value="report" className="mt-4">
           <MonthlyReportTab />
