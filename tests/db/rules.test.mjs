@@ -847,7 +847,14 @@ describe("12. Lista oczekujących i powiadomienia", () => {
       (r) => r.rows[0].id,
     );
   const notifications = async (user) =>
-    (await as(db, user, "SELECT title, body, waitlist_id, read_at FROM notifications ORDER BY created_at")).rows;
+    // Tylko lista oczekujących; powiadomienia dla wszystkich (vehicle_freed) — sekcja 15.
+    (
+      await as(
+        db,
+        user,
+        "SELECT title, body, waitlist_id, read_at FROM notifications WHERE kind = 'slot_free' ORDER BY created_at",
+      )
+    ).rows;
   const entry = async (id) => (await db.query("SELECT * FROM waitlist WHERE id = $1", [id])).rows[0];
 
   // Wszystkie trzy auta zajęte w terminie S–E przez Piotra i admina.
@@ -1163,7 +1170,7 @@ describe("15. Zmiana terminu rezerwacji przez pracownika", () => {
     await book(ADMIN, CAR3, S, E);
     await as(db, ANNA, "SELECT join_waitlist(NULL, $1, $2, 'Klient')", [S, E]);
     await move(PIOTR, a, "2030-01-07 14:00+01", "2030-01-07 16:00+01");
-    const n = (await as(db, ANNA, "SELECT count(*)::int AS n FROM notifications")).rows[0].n;
+    const n = (await as(db, ANNA, "SELECT count(*)::int AS n FROM notifications WHERE kind = 'slot_free'")).rows[0].n;
     assert.equal(n, 1);
 
     // Piotr czeka na 15–17, a przesuwa swoją rezerwację na ten termin → wpis zamknięty.
@@ -1175,5 +1182,107 @@ describe("15. Zmiana terminu rezerwacji przez pracownika", () => {
     await db.query("DELETE FROM reservations WHERE vehicle_id = $1 AND planned_start = '2030-01-08 15:00+01'", [CAR2]);
     await move(PIOTR, b, "2030-01-08 15:00+01", "2030-01-08 17:00+01");
     assert.equal((await db.query("SELECT status FROM waitlist WHERE id = $1", [w])).rows[0].status, "booked");
+  });
+});
+
+describe("16. Anulowanie → powiadomienie dla wszystkich", () => {
+  const CAR3 = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+  const KASIA = "11111111-0000-0000-0000-000000000007";
+  const freed = async (user) =>
+    (
+      await as(db, user, "SELECT title, body, vehicle_id FROM notifications WHERE kind = 'vehicle_freed'")
+    ).rows;
+  // Rezerwacja sprzed godziny: świeżo utworzona i anulowana to „Cofnij” (bez powiadomień).
+  const book = async (user, car, s = "2030-01-07 10:00+01", e = "2030-01-07 12:00+01") => {
+    const { rows } = await as(
+      db,
+      user,
+      `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end)
+       VALUES ($1, $2, 'Klient', $3, $4) RETURNING id`,
+      [car, user, s, e],
+    );
+    await db.query("UPDATE reservation_events SET at = now() - interval '1 hour' WHERE reservation_id = $1", [
+      rows[0].id,
+    ]);
+    return rows[0].id;
+  };
+
+  test("pracownik anuluje → dostają wszyscy poza nim (także admin)", async () => {
+    const id = await book(PIOTR, CAR);
+    await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [id]);
+    const [n] = await freed(ANNA);
+    assert.equal(n.vehicle_id, CAR);
+    assert.match(n.title, /Škoda Octavia/);
+    assert.match(n.body, /07\.01 10:00–12:00/);
+    assert.equal((await freed(KASIA)).length, 1);
+    assert.equal((await freed(ADMIN)).length, 1);
+    assert.equal((await freed(PIOTR)).length, 0);
+  });
+
+  test("admin anuluje cudzą → bez powiadomienia dla admina i właściciela", async () => {
+    const id = await book(PIOTR, CAR);
+    await as(db, ADMIN, "SELECT cancel_reservation($1, 'auto potrzebne')", [id]);
+    assert.equal((await freed(ADMIN)).length, 0);
+    assert.equal((await freed(PIOTR)).length, 0);
+    assert.equal((await freed(ANNA)).length, 1);
+  });
+
+  test("czekający dostaje jedno powiadomienie (z listy), nie dwa", async () => {
+    await book(PIOTR, CAR2);
+    await book(ADMIN, CAR3);
+    const a = await book(PIOTR, CAR);
+    await as(db, ANNA, "SELECT join_waitlist(NULL, '2030-01-07 10:00+01', '2030-01-07 12:00+01', 'Klient')");
+    await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
+    const all = (await as(db, ANNA, "SELECT kind FROM notifications")).rows.map((r) => r.kind);
+    assert.deepEqual(all, ["slot_free"]);
+    assert.equal((await freed(KASIA)).length, 1);
+  });
+
+  test("serwis anulujący wyjazd nie ogłasza wolnego auta", async () => {
+    await book(PIOTR, CAR);
+    await as(
+      db,
+      ADMIN,
+      `INSERT INTO reservations (vehicle_id, user_id, type, purpose, planned_start, planned_end)
+       VALUES ($1, $2, 'maintenance', 'Przegląd', '2030-01-07 08:00+01', '2030-01-07 18:00+01')`,
+      [CAR, ADMIN],
+    );
+    assert.equal((await freed(ANNA)).length, 0);
+  });
+
+  test("cofnięcie zaraz po rezerwacji nie powiadamia; po czasie już tak", async () => {
+    const hdb = await createTestDb({ history: true });
+    const mk = async () =>
+      (
+        await as(
+          hdb,
+          PIOTR,
+          `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end)
+           VALUES ($1, $2, 'Klient', $3, $4) RETURNING id`,
+          [CAR, PIOTR, hoursFromNow(1), hoursFromNow(3)],
+        )
+      ).rows[0].id;
+    const count = async () =>
+      (await as(hdb, ANNA, "SELECT count(*)::int AS n FROM notifications WHERE kind = 'vehicle_freed'")).rows[0].n;
+
+    const quick = await mk();
+    await as(hdb, PIOTR, "SELECT cancel_reservation($1, 'Cofnięte zaraz po rezerwacji')", [quick]);
+    assert.equal(await count(), 0);
+
+    const old = await mk();
+    await hdb.query("UPDATE reservation_events SET at = now() - interval '1 hour' WHERE reservation_id = $1", [old]);
+    await as(hdb, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [old]);
+    assert.equal(await count(), 1);
+  });
+
+  test("anulowanie przeszłego terminu nie powiadamia", async () => {
+    const id = await reserve(PIOTR, CAR, 1, 3);
+    // Termin minął, a rezerwacja wciąż „booked” (np. nikt nie odświeżył no-show).
+    await db.query(
+      "UPDATE reservations SET planned_start = now() - interval '3 hours', planned_end = now() - interval '1 hour' WHERE id = $1",
+      [id],
+    );
+    await as(db, ADMIN, "SELECT cancel_reservation($1, 'porządki')", [id]);
+    assert.equal((await freed(ANNA)).length, 0);
   });
 });

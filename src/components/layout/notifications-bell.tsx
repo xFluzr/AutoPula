@@ -40,7 +40,7 @@ export function NotificationsBell({ className }: { className?: string }) {
       <ResponsiveSheet open={open} onOpenChange={setOpen} title="Powiadomienia">
         {notifications.length === 0 ? (
           <p className="py-6 text-center text-sm text-zinc-500">
-            Brak powiadomień. Gdy zapiszesz się na listę oczekujących, tu dowiesz się o wolnym aucie.
+            Brak powiadomień. Tu dowiesz się, gdy ktoś anuluje rezerwację albo zwolni się auto, na które czekasz.
           </p>
         ) : (
           <ul className="-mx-4 divide-y divide-zinc-100">
