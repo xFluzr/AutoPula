@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatRange } from "@/lib/format";
 import { vehicleImageSrc } from "@/lib/vehicle-images";
@@ -10,6 +11,7 @@ type Props = {
   reservation: Reservation;
   vehicle: Vehicle;
   onPickup: () => void;
+  onShowPass: () => void;
   onReturn: () => void;
   onExtend: (minutes: 30 | 60) => void;
   extending?: boolean;
@@ -19,6 +21,7 @@ export function ActiveReservationCard({
   reservation,
   vehicle,
   onPickup,
+  onShowPass,
   onReturn,
   onExtend,
   extending,
@@ -50,6 +53,15 @@ export function ActiveReservationCard({
             {formatRange(reservation.planned_start, reservation.effective_end)}
           </p>
         </div>
+
+        <Button
+          variant="outline"
+          className="h-14 w-full border-emerald-300 text-lg font-bold text-emerald-700"
+          onClick={onShowPass}
+        >
+          <KeyRound className="size-5" />
+          Pokaż portierowi
+        </Button>
 
         {!inProgress ? (
           <Button className="h-16 w-full text-xl font-bold" onClick={onPickup}>

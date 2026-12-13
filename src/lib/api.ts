@@ -117,6 +117,15 @@ export async function fetchVehicles(): Promise<Vehicle[]> {
   return unwrap(vehicles.data, vehicles.error).map((v) => withOdometer(v, odometers));
 }
 
+/**
+ * Oznacza jako wygasłe rezerwacje nieodebrane 30 min po starcie (reguła w bazie).
+ * Wołane przed odczytem, żeby dostępność aut nie pokazywała martwych rezerwacji.
+ * Błąd nie blokuje odczytu: przy następnej rezerwacji wygasza je trigger w bazie.
+ */
+export async function expireNoShows(): Promise<void> {
+  await getSupabaseBrowserClient().rpc("expire_no_shows");
+}
+
 export async function fetchVehiclesWithStatus(): Promise<VehicleWithStatus[]> {
   const supabase = getSupabaseBrowserClient();
   const now = new Date().toISOString();

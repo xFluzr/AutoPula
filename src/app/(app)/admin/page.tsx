@@ -8,7 +8,7 @@ import { ReservationsTab } from "@/components/admin/reservations-tab";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/contexts/auth-context";
 import { toast } from "sonner";
-import { fetchReservations } from "@/lib/api";
+import { expireNoShows, fetchReservations } from "@/lib/api";
 import type { ReservationWithMeta } from "@/types";
 
 export default function AdminPage() {
@@ -18,6 +18,7 @@ export default function AdminPage() {
 
   const reload = useCallback(async () => {
     try {
+      await expireNoShows();
       setReservations(await fetchReservations());
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Nie udało się wczytać rezerwacji.");

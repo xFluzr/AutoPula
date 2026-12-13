@@ -1,4 +1,5 @@
--- Dane przykładowe: konta demo, flota i historia tygodnia 16–20.11.2026 z ANALIZA.md.
+-- Dane przykładowe: konta demo, flota, historia tygodnia 16–20.11.2026 z ANALIZA.md
+-- i zaplanowany tydzień 14–18.12.2026 o tym samym układzie.
 -- Idempotentne: ponowne uruchomienie niczego nie dubluje ani nie zmienia.
 --
 -- Konta @firma.pl są wyłącznie historyczne (rezerwacje, raporty). Nikt się na nie nie loguje:
@@ -123,5 +124,43 @@ BEGIN
     UPDATE public.trip_logs SET odometer_end_km = t.km_end
      WHERE reservation_id = ('dddddddd-0000-0000-0000-' || lpad(t.n::text, 12, '0'))::uuid;
   END LOOP;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 4. Tydzień 14–18.12.2026: zaplanowane rezerwacje (status 'booked') o takim samym
+--    układzie jak 16–20.11 — te same osoby, auta, cele i godziny, łącznie z rezerwacjami
+--    na cały dzień "na wszelki wypadek". Służą do pokazania przepustki, odbioru i
+--    wygasania no-show w aplikacji. Bez liczników: wpisuje się je przy odbiorze.
+--    Pomijane, gdy już są.
+-- ---------------------------------------------------------------------------
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.reservations WHERE id = 'eeeeeeee-0000-0000-0000-000000000001') THEN
+    RETURN;
+  END IF;
+
+  INSERT INTO public.reservations (id, vehicle_id, user_id, type, status, purpose, planned_start, planned_end)
+  SELECT
+    ('eeeeeeee-0000-0000-0000-' || lpad(p.n::text, 12, '0'))::uuid,
+    p.vehicle_id::uuid,
+    ('11111111-0000-0000-0000-' || lpad(p.user_n::text, 12, '0'))::uuid,
+    'trip', 'booked', p.purpose,
+    (p.planned_start || ' Europe/Warsaw')::timestamptz,
+    (p.planned_end   || ' Europe/Warsaw')::timestamptz
+  FROM (VALUES
+    (1,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 1, '2026-12-14 08:00', '2026-12-14 18:00', 'Klient w Tarnowie'),
+    (2,  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 2, '2026-12-14 08:00', '2026-12-14 18:00', 'Oddział firmy'),
+    (3,  'cccccccc-cccc-cccc-cccc-cccccccccccc', 4, '2026-12-14 09:00', '2026-12-14 13:00', 'Magazyn Krosno'),
+    (4,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 5, '2026-12-15 08:00', '2026-12-15 18:00', 'Hurtownia Rzeszów'),
+    (5,  'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 6, '2026-12-15 08:00', '2026-12-15 18:00', 'Klient w Tarnowie'),
+    (6,  'cccccccc-cccc-cccc-cccc-cccccccccccc', 2, '2026-12-15 08:00', '2026-12-15 18:00', 'Oddział firmy'),
+    (7,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 1, '2026-12-16 10:00', '2026-12-16 14:00', 'Klient w Rzeszowie'),
+    (8,  'cccccccc-cccc-cccc-cccc-cccccccccccc', 4, '2026-12-16 08:00', '2026-12-16 12:00', 'Magazyn Krosno'),
+    (9,  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 6, '2026-12-17 08:00', '2026-12-17 18:00', 'Urząd w Rzeszowie'),
+    (10, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 5, '2026-12-17 08:00', '2026-12-17 18:00', 'Oddział firmy'),
+    (11, 'cccccccc-cccc-cccc-cccc-cccccccccccc', 1, '2026-12-17 08:00', '2026-12-17 18:00', 'Hurtownia Rzeszów'),
+    (12, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 4, '2026-12-18 08:00', '2026-12-18 12:00', 'Klient w Tarnowie')
+  ) AS p(n, vehicle_id, user_n, planned_start, planned_end, purpose);
 END;
 $$;

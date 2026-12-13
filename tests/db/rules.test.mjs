@@ -295,13 +295,24 @@ describe("Seed: konta demo i historia tygodnia 16–20.11", () => {
     assert.ok(Math.abs(sum("actual_hours") - 64.4) < 0.11);
   });
 
+  test("tydzień 14–18.12: 12 zaplanowanych wyjazdów w układzie z listopada", async () => {
+    const hdb = await createTestDb({ history: true });
+    const { rows } = await hdb.query(`
+      SELECT count(*)::int AS n,
+             count(*) FILTER (WHERE status IN ('booked', 'expired'))::int AS booked,
+             sum(extract(epoch FROM planned_end - planned_start) / 3600)::int AS hours
+        FROM reservations
+       WHERE planned_start >= '2026-12-14' AND planned_start < '2026-12-19'`);
+    assert.deepEqual(rows[0], { n: 12, booked: 12, hours: 96 });
+  });
+
   test("ponowny seed nie dubluje kont ani historii", async () => {
     const hdb = await createTestDb({ history: true });
     await applyMigrations(hdb);
     const { rows } = await hdb.query(
       "SELECT (SELECT count(*) FROM auth.users)::int AS users, (SELECT count(*) FROM reservations)::int AS res, (SELECT count(*) FROM allowed_email_domains WHERE domain = 'firma.pl')::int AS dom",
     );
-    assert.deepEqual(rows[0], { users: 7, res: 12, dom: 1 });
+    assert.deepEqual(rows[0], { users: 7, res: 24, dom: 1 });
   });
 });
 
@@ -346,5 +357,74 @@ describe("Godziny wydawania aut: pn–pt 8:00–18:00 (Europe/Warsaw)", () => {
       await reserveAt(ADMIN, "2030-01-12 00:00+01", "2030-01-13 23:00+01", "maintenance"),
       null,
     );
+  });
+});
+
+describe("8. Rezerwacja bez odbioru wygasa po 30 min (no-show)", () => {
+  const status = async (id) =>
+    (await db.query("SELECT status FROM reservations WHERE id = $1", [id])).rows[0].status;
+  const odometer = async () =>
+    (await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [CAR])).rows[0]
+      .current_odometer_km;
+
+  test("odbiór w oknie 30 min jest dozwolony, a slot pozostaje zajęty", async () => {
+    const id = await reserve(ANNA, CAR, -0.33, 3);
+    assert.equal(await errorCode(reserve(PIOTR, CAR, 0, 2)), "23P01");
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, await odometer()]);
+    assert.equal(await status(id), "in_progress");
+  });
+
+  test("odbiór po 30 min jest odrzucony", async () => {
+    const id = await reserve(ANNA, CAR, -0.6, 3);
+    assert.equal(
+      await errorCode(as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, await odometer()])),
+      "23514",
+    );
+  });
+
+  test("nowa rezerwacja przejmuje slot wygasłej rezerwacji", async () => {
+    const stale = await reserve(ANNA, CAR, -1, 3);
+    await reserve(PIOTR, CAR, 0, 2);
+    assert.equal(await status(stale), "expired");
+  });
+
+  test("wygasłej rezerwacji nie da się przedłużyć", async () => {
+    const id = await reserve(ANNA, CAR, -1, 3);
+    assert.equal(
+      await errorCode(as(db, ANNA, "SELECT extend_reservation($1, 30)", [id])),
+      "23514",
+    );
+  });
+
+  test("expire_no_shows() nie rusza wyjazdów w trasie, przyszłych ani serwisu", async () => {
+    const driving = await reserve(PIOTR, CAR2, -1, 3);
+    await db.query(
+      "UPDATE reservations SET status = 'in_progress', actual_start = planned_start WHERE id = $1",
+      [driving],
+    );
+    const future = await reserve(PIOTR, CAR, 4, 5);
+    const car3 = (
+      await db.query("SELECT id FROM vehicles WHERE id NOT IN ($1, $2) LIMIT 1", [CAR, CAR2])
+    ).rows[0].id;
+    const service = await reserve(ADMIN, car3, 5, 48, { type: "maintenance" });
+    await db.query("UPDATE reservations SET planned_start = now() - interval '2 hours' WHERE id = $1", [service]);
+    // Ostatnia: trigger przy INSERT działa przed wstawieniem, więc ta zostaje 'booked'.
+    const stale = await reserve(ANNA, CAR, -1, 3);
+
+    const { rows } = await as(db, ANNA, "SELECT expire_no_shows() AS n");
+    assert.equal(rows[0].n, 1);
+    assert.equal(await status(stale), "expired");
+    assert.equal(await status(driving), "in_progress");
+    assert.equal(await status(future), "booked");
+    assert.equal(await status(service), "booked");
+  });
+
+  test("niezalogowany nie wywoła expire_no_shows()", async () => {
+    await db.exec("SET ROLE anon");
+    try {
+      assert.equal(await errorCode(db.query("SELECT expire_no_shows()")), "42501");
+    } finally {
+      await db.exec("RESET ROLE");
+    }
   });
 });

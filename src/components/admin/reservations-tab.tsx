@@ -81,6 +81,7 @@ export function ReservationsTab({ reservations, onChanged }: Props) {
             <SelectItem value="in_progress">W trasie</SelectItem>
             <SelectItem value="completed">Zakończone</SelectItem>
             <SelectItem value="cancelled">Anulowane</SelectItem>
+            <SelectItem value="expired">Wygasłe</SelectItem>
           </SelectContent>
         </Select>
       </div>

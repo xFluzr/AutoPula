@@ -12,6 +12,7 @@ const statusLabel: Record<Reservation["status"], string> = {
   in_progress: "W trasie",
   completed: "Zakończona",
   cancelled: "Anulowana",
+  expired: "Wygasła (nieodebrana)",
 };
 
 type Props = {

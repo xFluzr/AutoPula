@@ -39,7 +39,7 @@ export function DayTimeline({ reservations, vehicles, loading }: Props) {
 
   const dayReservations = useMemo(() => {
     return reservations.filter((r) => {
-      if (r.status === "cancelled") return false;
+      if (r.status === "cancelled" || r.status === "expired") return false;
       const start = parseISO(r.planned_start);
       const end = parseISO(r.effective_end);
       const dayStart = setMinutes(setHours(day, DAY_START), 0);

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ActiveReservationCard } from "@/components/fleet/active-reservation-card";
+import { KeyPass } from "@/components/fleet/key-pass";
 import { DayTimeline } from "@/components/fleet/day-timeline";
 import { PickupSheet, ReturnSheet } from "@/components/fleet/pickup-return-sheets";
 import { ReserveSheet } from "@/components/fleet/reserve-sheet";
@@ -10,6 +11,7 @@ import { VehicleCards } from "@/components/fleet/vehicle-cards";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import {
+  expireNoShows,
   extendReservation,
   fetchActiveReservation,
   fetchReservations,
@@ -30,11 +32,13 @@ export default function DashboardPage() {
   const [reserveVehicleId, setReserveVehicleId] = useState<string | null>(null);
   const [pickupOpen, setPickupOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
+  const [passOpen, setPassOpen] = useState(false);
 
   const reload = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     try {
+      await expireNoShows();
       const [v, r, a] = await Promise.all([
         fetchVehiclesWithStatus(),
         isAdmin ? fetchReservations() : Promise.resolve([]),
@@ -107,6 +111,7 @@ export default function DashboardPage() {
           vehicle={activeVehicle}
           extending={extending}
           onPickup={() => setPickupOpen(true)}
+          onShowPass={() => setPassOpen(true)}
           onReturn={() => setReturnOpen(true)}
           onExtend={handleExtend}
         />
@@ -173,6 +178,14 @@ export default function DashboardPage() {
             vehicle={activeVehicle}
             onDone={reload}
           />
+          {passOpen && user ? (
+            <KeyPass
+              reservation={active}
+              vehicle={activeVehicle}
+              fullName={user.full_name}
+              onClose={() => setPassOpen(false)}
+            />
+          ) : null}
           <ReturnSheet
             open={returnOpen}
             onOpenChange={setReturnOpen}
