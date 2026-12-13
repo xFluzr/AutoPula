@@ -927,13 +927,13 @@ describe("12. Lista oczekujących i powiadomienia", () => {
     assert.equal((await notifications(ANNA)).length, 1);
   });
 
-  test("rezerwacja z powiadomienia jednym dotknięciem; drugi chętny dostaje czytelny błąd", async () => {
+  test("rezerwacja z powiadomienia jednym dotknięciem; drugi w kolejce dostaje czytelny błąd", async () => {
     const { a } = await fleetFull();
     const annaWait = await join(ANNA);
     const kasiaId = "11111111-0000-0000-0000-000000000007";
     const kasiaWait = await join(kasiaId);
     await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
-    assert.equal((await notifications(kasiaId)).length, 1); // obie powiadomione
+    assert.equal((await notifications(kasiaId)).length, 0); // kolejka: auto czeka na Annę (0020)
 
     const resId = (await as(db, ANNA, "SELECT claim_waitlist($1) AS id", [annaWait])).rows[0].id;
     const res = (await db.query("SELECT user_id, vehicle_id, status FROM reservations WHERE id = $1", [resId]))
@@ -1235,7 +1235,8 @@ describe("16. Anulowanie → powiadomienie dla wszystkich", () => {
     await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
     const all = (await as(db, ANNA, "SELECT kind FROM notifications")).rows.map((r) => r.kind);
     assert.deepEqual(all, ["slot_free"]);
-    assert.equal((await freed(KASIA)).length, 1);
+    // Auto czeka 10 min na Annę z kolejki (0020) — nie jest wolne dla wszystkich.
+    assert.equal((await freed(KASIA)).length, 0);
   });
 
   test("serwis anulujący wyjazd nie ogłasza wolnego auta", async () => {
@@ -1284,5 +1285,111 @@ describe("16. Anulowanie → powiadomienie dla wszystkich", () => {
     );
     await as(db, ADMIN, "SELECT cancel_reservation($1, 'porządki')", [id]);
     assert.equal((await freed(ANNA)).length, 0);
+  });
+});
+
+describe("17. Lista oczekujących jako kolejka (10 min dla pierwszej osoby)", () => {
+  const CAR3 = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+  const KASIA = "11111111-0000-0000-0000-000000000007";
+  const DAY_S = "2030-01-07 08:00+01";
+  const DAY_E = "2030-01-07 18:00+01";
+  const S = "2030-01-07 10:00+01";
+  const E = "2030-01-07 12:00+01";
+  const book = async (user, car, s = S, e = E) =>
+    (
+      await as(
+        db,
+        user,
+        `INSERT INTO reservations (vehicle_id, user_id, purpose, planned_start, planned_end)
+         VALUES ($1, $2, 'Klient', $3, $4) RETURNING id`,
+        [car, user, s, e],
+      )
+    ).rows[0].id;
+  const join = async (user, s = S, e = E) =>
+    (await as(db, user, "SELECT join_waitlist(NULL, $1, $2, 'Klient') AS id", [s, e])).rows[0].id;
+  const entry = async (id) => (await db.query("SELECT * FROM waitlist WHERE id = $1", [id])).rows[0];
+  const offers = async (user) =>
+    (await as(db, user, "SELECT title FROM notifications WHERE kind = 'slot_free' ORDER BY created_at")).rows;
+  const lapse = (id) =>
+    db.query("UPDATE waitlist SET offer_expires_at = now() - interval '1 second' WHERE id = $1", [id]);
+
+  // Cały dzień zajęty; zwalnia się Octavia (anulowanie Piotra).
+  async function fullDay() {
+    const a = await book(PIOTR, CAR, DAY_S, DAY_E);
+    await book(PIOTR, CAR2, DAY_S, DAY_E);
+    await book(ADMIN, CAR3, DAY_S, DAY_E);
+    return a;
+  }
+
+  test("dwie osoby na ten sam termin: auto czeka na pierwszą, inni go nie zajmą", async () => {
+    const a = await fullDay();
+    const anna = await join(ANNA);
+    const kasia = await join(KASIA);
+    await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
+
+    assert.equal((await offers(ANNA)).length, 1);
+    assert.match((await offers(ANNA))[0].title, /czeka na Ciebie do \d\d:\d\d: Škoda Octavia/);
+    assert.equal((await entry(anna)).offered_vehicle_id, CAR);
+    assert.equal((await offers(KASIA)).length, 0);
+
+    // Kasia ani nikt inny nie zarezerwuje Octavii w tym terminie — ani z listy, ani z formularza.
+    assert.equal(await errorCode(as(db, KASIA, "SELECT claim_waitlist($1)", [kasia])), "23514");
+    assert.equal(await errorCode(book(KASIA, CAR)), "23514");
+    assert.equal(await errorCode(book(PIOTR, CAR, "2030-01-07 11:00+01", "2030-01-07 13:00+01")), "23514");
+    // Poza terminem z oferty auto jest normalnie wolne.
+    await book(PIOTR, CAR, "2030-01-07 14:00+01", "2030-01-07 15:00+01");
+
+    const resId = (await as(db, ANNA, "SELECT claim_waitlist($1) AS id", [anna])).rows[0].id;
+    const res = (await db.query("SELECT vehicle_id, status FROM reservations WHERE id = $1", [resId])).rows[0];
+    assert.deepEqual(res, { vehicle_id: CAR, status: "booked" });
+    assert.equal((await entry(kasia)).status, "waiting");
+  });
+
+  test("niewykorzystana oferta po 10 min przechodzi dalej, a spóźniony trafia na koniec kolejki", async () => {
+    const a = await fullDay();
+    const anna = await join(ANNA);
+    const kasia = await join(KASIA);
+    await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
+
+    await lapse(anna);
+    await as(db, KASIA, "SELECT expire_waitlist()"); // aplikacja woła to przy odświeżaniu
+    assert.equal((await entry(kasia)).offered_vehicle_id, CAR);
+    assert.equal((await offers(KASIA)).length, 1);
+    const annaNow = await entry(anna);
+    assert.equal(annaNow.status, "waiting");
+    assert.equal(annaNow.offered_vehicle_id, null);
+
+    // Kasia też nie skorzystała → wraca do Anny (kolejka po queued_at).
+    await lapse(kasia);
+    await as(db, ANNA, "SELECT expire_waitlist()");
+    assert.equal((await entry(anna)).offered_vehicle_id, CAR);
+    assert.equal((await offers(ANNA)).length, 2);
+  });
+
+  test("wygasła oferta nie blokuje auta, nawet zanim ktoś posprząta", async () => {
+    const a = await fullDay();
+    const anna = await join(ANNA);
+    await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
+    await lapse(anna);
+    await book(PIOTR, CAR); // bez expire_waitlist: blokada porównuje z now()
+  });
+
+  test("rezygnacja z oferty od razu daje auto następnej osobie", async () => {
+    const a = await fullDay();
+    const anna = await join(ANNA);
+    const kasia = await join(KASIA);
+    await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
+    await as(db, ANNA, "SELECT leave_waitlist($1)", [anna]);
+    assert.equal((await entry(kasia)).offered_vehicle_id, CAR);
+    assert.equal((await offers(KASIA)).length, 1);
+  });
+
+  test("rozłączne terminy: zwolnione auto dostaje każda z osób", async () => {
+    const a = await fullDay();
+    const anna = await join(ANNA);
+    const kasia = await join(KASIA, "2030-01-07 14:00+01", "2030-01-07 16:00+01");
+    await as(db, PIOTR, "SELECT cancel_reservation($1, 'nie jadę')", [a]);
+    assert.equal((await entry(anna)).offered_vehicle_id, CAR);
+    assert.equal((await entry(kasia)).offered_vehicle_id, CAR);
   });
 });

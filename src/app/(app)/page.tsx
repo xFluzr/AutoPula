@@ -29,7 +29,7 @@ import type { ReservationWithMeta, VehicleWithStatus } from "@/types";
 
 export default function DashboardPage() {
   const { user, isAdmin } = useAuth();
-  const { waitlist, version, leave } = useNotifications();
+  const { waitlist, version, leave, claim } = useNotifications();
   const [loading, setLoading] = useState(true);
   const [vehicles, setVehicles] = useState<VehicleWithStatus[]>([]);
   const [reservations, setReservations] = useState<ReservationWithMeta[]>([]);
@@ -229,23 +229,44 @@ export default function DashboardPage() {
                 Czekasz na auto
               </h2>
               <ul className="space-y-2">
-                {waitlist.map((w) => (
-                  <li
-                    key={w.id}
-                    className="flex items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-zinc-900">{w.purpose}</p>
-                      <p className="text-sm text-zinc-600">
-                        {dayLabel(new Date(w.wanted_start))}, {formatTime(w.wanted_start)}–{formatTime(w.wanted_end)}
-                      </p>
-                      <p className="text-xs text-amber-800">Damy znać, gdy auto się zwolni.</p>
-                    </div>
-                    <Button variant="ghost" className="h-10 shrink-0 rounded-xl" onClick={() => void leave(w.id)}>
-                      Zrezygnuj
-                    </Button>
-                  </li>
-                ))}
+                {waitlist.map((w) => {
+                  // Oferta z kolejki: auto czeka na mnie 10 min (wygasłą sprząta odświeżanie co 30 s).
+                  const offered = w.offered_vehicle_id && w.offer_expires_at ? w : null;
+                  const carName = offered ? vehicles.find((v) => v.id === offered.offered_vehicle_id)?.name : null;
+                  return (
+                    <li
+                      key={w.id}
+                      className={
+                        "flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 ring-1 " +
+                        (offered ? "bg-emerald-50 ring-emerald-300" : "bg-amber-50 ring-amber-200")
+                      }
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-zinc-900">{w.purpose}</p>
+                        <p className="text-sm text-zinc-600">
+                          {dayLabel(new Date(w.wanted_start))}, {formatTime(w.wanted_start)}–{formatTime(w.wanted_end)}
+                        </p>
+                        {offered ? (
+                          <p className="text-xs font-semibold text-emerald-800">
+                            {carName ?? "Auto"} czeka na Ciebie do {formatTime(offered.offer_expires_at!)}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-amber-800">
+                            Jesteś w kolejce — gdy auto się zwolni, dostaniesz je na 10 min przed innymi.
+                          </p>
+                        )}
+                      </div>
+                      {offered ? (
+                        <Button className="h-10 shrink-0 rounded-xl" onClick={() => void claim(w.id)}>
+                          Zarezerwuj
+                        </Button>
+                      ) : null}
+                      <Button variant="ghost" className="h-10 shrink-0 rounded-xl" onClick={() => void leave(w.id)}>
+                        Zrezygnuj
+                      </Button>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : null}

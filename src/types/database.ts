@@ -227,6 +227,7 @@ export type Database = {
       };
       leave_waitlist: { Args: { p_waitlist_id: string }; Returns: undefined };
       claim_waitlist: { Args: { p_waitlist_id: string }; Returns: string };
+      expire_waitlist: { Args: Record<never, never>; Returns: undefined };
       mark_notifications_read: { Args: Record<never, never>; Returns: undefined };
       fleet_report: {
         Args: { p_period: string; p_day: string };
