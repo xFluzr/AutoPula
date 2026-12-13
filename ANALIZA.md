@@ -77,6 +77,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 17 | Spór „kto anulował / przedłużył?” | Historia zmian rezerwacji w bazie (trigger): kto, kiedy, co; wygaśnięcie jako „System” |
 | 18 | Wszystkie auta zajęte w wybranym terminie | Lista oczekujących: powiadomienie w aplikacji, gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot); rezerwacja jednym dotknięciem, kto pierwszy ten jedzie |
 | 19 | Odejście / zastępstwo administratora | Admin nadaje rolę innym w aplikacji; sobie roli nie odbierze, więc zawsze zostaje co najmniej jeden admin; konta demo nie mogą być adminem |
+| 20 | Zmiana domeny firmy / zwolniony pracownik z innej domeny | Baza blokuje logowanie i odświeżanie sesji kontom spoza domeny i odbiera im uprawnienia admina; dane zostają, blokada znika, gdy domena wróci |
 
 ## 5. Model danych
 

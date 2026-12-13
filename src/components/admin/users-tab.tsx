@@ -9,11 +9,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchUsers, setUserRole } from "@/lib/api";
+import { formatAllowedDomains, getAllowedEmailDomains } from "@/lib/auth-domain";
 import { formatDateTime } from "@/lib/format";
 import type { Profile } from "@/types";
 
 /** Konta demo (historia rezerwacji) — baza nie pozwala nadać im roli admina. */
 const isDemo = (p: Profile) => p.email.toLowerCase().startsWith("demo.");
+
+/** Konto spoza ALLOWED_EMAIL_DOMAIN: baza blokuje mu logowanie i rolę admina (migracja 0016). */
+const ALLOWED = getAllowedEmailDomains();
+const outsideDomain = (p: Profile) => !ALLOWED.includes(p.email.toLowerCase().split("@")[1] ?? "");
 
 type Pending = { user: Profile; role: Profile["role"] };
 
@@ -45,7 +50,7 @@ export function UsersTab({ viewerId }: { viewerId: string }) {
       ? users.filter((u) => `${u.full_name} ${u.email}`.toLowerCase().includes(q))
       : users;
     // Admini na górze, konta demo na dole.
-    const rank = (u: Profile) => (u.role === "admin" ? 0 : isDemo(u) ? 2 : 1);
+    const rank = (u: Profile) => (u.role === "admin" ? 0 : outsideDomain(u) ? 3 : isDemo(u) ? 2 : 1);
     return [...list].sort((a, b) => rank(a) - rank(b) || a.full_name.localeCompare(b.full_name, "pl"));
   }, [users, query]);
   const adminCount = users.filter((u) => u.role === "admin").length;
@@ -90,6 +95,7 @@ export function UsersTab({ viewerId }: { viewerId: string }) {
           {visible.map((u) => {
             const self = u.id === viewerId;
             const demo = isDemo(u);
+            const outside = outsideDomain(u);
             const admin = u.role === "admin";
             return (
               <li key={u.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -111,6 +117,11 @@ export function UsersTab({ viewerId }: { viewerId: string }) {
                         demo
                       </Badge>
                     ) : null}
+                    {outside ? (
+                      <Badge variant="outline" className="border-rose-200 bg-rose-50 text-rose-700">
+                        poza domeną
+                      </Badge>
+                    ) : null}
                   </p>
                   <p className="truncate text-sm text-zinc-500">{u.email}</p>
                   {u.role_changed_at ? (
@@ -122,12 +133,16 @@ export function UsersTab({ viewerId }: { viewerId: string }) {
                 </div>
                 {self ? (
                   <span className="text-xs text-zinc-400">Swojej roli nie zmienisz</span>
-                ) : demo ? (
-                  <span className="text-xs text-zinc-400">Konto demo</span>
                 ) : admin ? (
                   <Button variant="outline" className="h-10 rounded-xl" onClick={() => setPending({ user: u, role: "employee" })}>
                     Odbierz admina
                   </Button>
+                ) : outside ? (
+                  <span className="max-w-40 text-right text-xs text-zinc-400">
+                    Brak dostępu (dozwolone: {formatAllowedDomains(ALLOWED)})
+                  </span>
+                ) : demo ? (
+                  <span className="text-xs text-zinc-400">Konto demo</span>
                 ) : (
                   <Button className="h-10 rounded-xl" onClick={() => setPending({ user: u, role: "admin" })}>
                     Nadaj admina

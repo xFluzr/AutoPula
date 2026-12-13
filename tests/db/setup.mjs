@@ -52,7 +52,16 @@ export async function createTestDb({ tripHours = false, history = false } = {}) 
       confirmation_token text,
       recovery_token text,
       email_change_token_new text,
-      email_change text
+      email_change text,
+      banned_until timestamptz
+    );
+    -- Sesje i refresh tokeny (GoTrue): migracja 0016 usuwa je kontom spoza domeny.
+    CREATE TABLE auth.sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL);
+    CREATE TABLE auth.refresh_tokens (
+      id bigserial PRIMARY KEY,
+      token text,
+      user_id varchar(255),
+      session_id uuid REFERENCES auth.sessions (id) ON DELETE CASCADE
     );
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
       $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
