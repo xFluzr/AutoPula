@@ -134,7 +134,8 @@ describe("4. Wydanie i zwrot auta, licznik", () => {
     await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [first, start]);
     await as(db, ANNA, "SELECT return_vehicle($1, $2)", [first, start + 50]);
 
-    const second = await reserve(PIOTR, CAR, 1, 2);
+    // Start za ~1 min: odbiór mieści się w oknie 15 min przed startem.
+    const second = await reserve(PIOTR, CAR, 0.02, 2);
     assert.equal(
       await errorCode(as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [second, start + 49])),
       "23514",
@@ -426,5 +427,33 @@ describe("8. Rezerwacja bez odbioru wygasa po 30 min (no-show)", () => {
     } finally {
       await db.exec("RESET ROLE");
     }
+  });
+});
+
+describe("9. Odbiór najwcześniej 15 min przed startem", () => {
+  const odometer = async () =>
+    (await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [CAR])).rows[0]
+      .current_odometer_km;
+
+  test("rezerwację na później można założyć teraz, ale nie można jeszcze odebrać auta", async () => {
+    const id = await reserve(ANNA, CAR, 24, 26);
+    assert.equal(
+      await errorCode(as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, await odometer()])),
+      "23514",
+    );
+  });
+
+  test("odbiór 10 min przed startem jest dozwolony", async () => {
+    const id = await reserve(ANNA, CAR, 0.17, 2);
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, await odometer()]);
+  });
+
+  test("nie da się odebrać auta wcześniej i wejść w cudzą rezerwację", async () => {
+    await reserve(PIOTR, CAR, 0, 2);
+    const later = await reserve(ANNA, CAR, 2, 4);
+    assert.equal(
+      await errorCode(as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [later, await odometer()])),
+      "23514",
+    );
   });
 });
