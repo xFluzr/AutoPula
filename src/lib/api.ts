@@ -29,9 +29,11 @@ function toMessage(error: PostgrestError): string {
         ? "Brak uprawnień do tej operacji."
         : error.message;
     case "23514":
-      // Reguła godzin z triggera enforce_trip_hours (komunikat po polsku z bazy).
-      if (error.message.startsWith("trip_hours:")) {
-        return error.message.slice("trip_hours:".length).trim();
+      // Reguły z triggerów (enforce_trip_hours, maintenance_cancels_trips) — komunikat po polsku z bazy.
+      for (const prefix of ["trip_hours:", "maintenance:"]) {
+        if (error.message.startsWith(prefix)) {
+          return error.message.slice(prefix.length).trim();
+        }
       }
       if (error.message.includes("odometer")) {
         return "Stan licznika nie może być niższy niż poprzedni.";
@@ -375,6 +377,27 @@ export async function cancelReservation(
     p_reason: reason.trim(),
   });
   return error ? fail(error) : { ok: true };
+}
+
+/**
+ * Aktywne wyjazdy auta nachodzące na przedział serwisu — podgląd dla admina przed zapisem.
+ * Zaplanowane (booked) baza anuluje przy zapisie serwisu; trwający (in_progress) blokuje zapis.
+ */
+export async function fetchMaintenanceConflicts(
+  vehicleId: string,
+  fromIso: string,
+  toIso: string,
+): Promise<ReservationWithMeta[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("reservations")
+    .select(RESERVATION_WITH_META)
+    .eq("vehicle_id", vehicleId)
+    .eq("type", "trip")
+    .in("status", ["booked", "in_progress"])
+    .lt("planned_start", toIso)
+    .gt("effective_end", fromIso)
+    .order("planned_start");
+  return unwrap(data, error).map((r) => withMeta(r));
 }
 
 export async function setVehicleMaintenance(input: {
