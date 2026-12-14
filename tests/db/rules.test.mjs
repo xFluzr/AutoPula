@@ -1517,6 +1517,18 @@ describe("19. Wcześniejszy zwrot → auto wolne i powiadomienie dla wszystkich"
     assert.equal((await freed(ADMIN)).length, 0);
   });
 
+  test("blokada dla osoby z listy jest widoczna dla innych (bez danych osoby), a dla niej nie", async () => {
+    const trip = await piotrDriving();
+    await as(db, ANNA, "SELECT join_waitlist($1, $2, $3, 'Klient')", [CAR, hoursFromNow(1), hoursFromNow(2)]);
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 20]);
+    const seen = (await as(db, PIOTR, "SELECT * FROM waitlist_holds()")).rows;
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].vehicle_id, CAR);
+    assert.ok(seen[0].held_until > new Date());
+    assert.deepEqual(Object.keys(seen[0]).sort(), ["held_until", "id", "vehicle_id", "wanted_end", "wanted_start"]);
+    assert.equal((await as(db, ANNA, "SELECT * FROM waitlist_holds()")).rows.length, 0);
+  });
+
   test("zwrot w ostatnich 15 min albo po czasie nie powiadamia", async () => {
     const trip = await piotrDriving(0.2);
     await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 5]);

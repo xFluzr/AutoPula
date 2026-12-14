@@ -150,10 +150,14 @@ export async function expireNoShows(): Promise<void> {
   await getSupabaseBrowserClient().rpc("expire_no_shows");
 }
 
+function formatClock(iso: string): string {
+  return new Date(iso).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+}
+
 export async function fetchVehiclesWithStatus(): Promise<VehicleWithStatus[]> {
   const supabase = getSupabaseBrowserClient();
   const now = new Date().toISOString();
-  const [vehicles, active] = await Promise.all([
+  const [vehicles, active, holds] = await Promise.all([
     fetchVehicles(),
     supabase
       .from("reservations")
@@ -161,8 +165,10 @@ export async function fetchVehiclesWithStatus(): Promise<VehicleWithStatus[]> {
       .in("status", ["booked", "in_progress"])
       .lte("planned_start", now)
       .gt("effective_end", now),
+    fetchHoldSlots(),
   ]);
   const busy = unwrap(active.data, active.error);
+  const nowMs = Date.now();
 
   return vehicles.map((v) => {
     const current = busy.filter((r) => r.vehicle_id === v.id);
@@ -177,15 +183,27 @@ export async function fetchVehiclesWithStatus(): Promise<VehicleWithStatus[]> {
     }
     const trip = current.find((r) => r.type === "trip");
     if (trip) {
-      const until = new Date(trip.effective_end).toLocaleTimeString("pl-PL", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      const until = formatClock(trip.effective_end);
       return {
         ...v,
         availability: "in_use" as const,
         status_label: `W trasie do ${until}`,
         busy_until: trip.effective_end,
+      };
+    }
+    // Auto czeka teraz na osobę z listy oczekujących — dla innych zajęte do końca blokady.
+    const hold = holds.find(
+      (h) =>
+        h.vehicle_id === v.id &&
+        new Date(h.planned_start).getTime() <= nowMs &&
+        new Date(h.effective_end).getTime() > nowMs,
+    );
+    if (hold?.held_until) {
+      return {
+        ...v,
+        availability: "in_use" as const,
+        status_label: `Czeka na osobę z listy do ${formatClock(hold.held_until)}`,
+        busy_until: hold.held_until,
       };
     }
     return {
@@ -238,21 +256,46 @@ export async function fetchActiveReservation(
 export type BusySlot = {
   id: string;
   vehicle_id: string;
-  type: "trip" | "maintenance";
+  /** hold — auto czeka na osobę z listy oczekujących (0020), do `held_until`. */
+  type: "trip" | "maintenance" | "hold";
   planned_start: string;
   effective_end: string;
+  held_until?: string;
 };
 
-/** Aktywne rezerwacje wszystkich aut w przedziale — do pokazania, które auto jest wolne. */
+/** Cudze blokady z listy oczekujących (10 min na pierwszą osobę z kolejki) jako zajętość. */
+async function fetchHoldSlots(): Promise<BusySlot[]> {
+  const { data, error } = await getSupabaseBrowserClient().rpc("waitlist_holds");
+  return unwrap(data, error).map((h) => ({
+    id: h.id,
+    vehicle_id: h.vehicle_id,
+    type: "hold" as const,
+    planned_start: h.wanted_start,
+    effective_end: h.wanted_end,
+    held_until: h.held_until,
+  }));
+}
+
+/** Aktywne rezerwacje i blokady z listy wszystkich aut w przedziale — które auto jest wolne. */
 export async function fetchBusySlots(fromIso: string, toIso: string): Promise<BusySlot[]> {
-  const { data, error } = await getSupabaseBrowserClient()
-    .from("reservations")
-    .select("id, vehicle_id, type, planned_start, effective_end")
-    .in("status", ["booked", "in_progress"])
-    .lt("planned_start", toIso)
-    .gt("effective_end", fromIso)
-    .order("planned_start");
-  return unwrap(data, error);
+  const [res, holds] = await Promise.all([
+    getSupabaseBrowserClient()
+      .from("reservations")
+      .select("id, vehicle_id, type, planned_start, effective_end")
+      .in("status", ["booked", "in_progress"])
+      .lt("planned_start", toIso)
+      .gt("effective_end", fromIso)
+      .order("planned_start"),
+    fetchHoldSlots(),
+  ]);
+  const from = new Date(fromIso).getTime();
+  const to = new Date(toIso).getTime();
+  return [
+    ...unwrap(res.data, res.error),
+    ...holds.filter(
+      (h) => new Date(h.planned_start).getTime() < to && new Date(h.effective_end).getTime() > from,
+    ),
+  ];
 }
 
 export type ReportTrip = {

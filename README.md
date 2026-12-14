@@ -37,7 +37,7 @@ Co warto sprawdzić:
 | 7 | Migracje i dane przykładowe | `supabase/migrations`, `supabase/seed.sql`, `supabase/demo/` |
 | 8 | Testy w GitHub Actions przy każdym pushu | `tests/db/rules.test.mjs`, `.github/workflows/web-ci.yml` |
 | 9 | Vercel, wygodnie na telefonie | mobile-first, dolna nawigacja, arkusze od dołu ekranu |
-| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu i wcześniejszym zwrocie dla wszystkich, historia zmian | 0013, 0020, 0019, 0022, 0012 |
+| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu i wcześniejszym zwrocie dla wszystkich, historia zmian | 0013, 0020, 0019, 0022, 0023, 0012 |
 
 ## Uruchomienie lokalne
 
@@ -132,7 +132,7 @@ Jednorazowo:
 ## Najważniejsze decyzje techniczne
 
 - **Reguły w bazie, nie w formularzu:** brak nakładania się (`EXCLUDE` na przedziale `[planned_start, effective_end)`), licznik nie cofa się, godziny pn–pt 8–18, no-show wygasa po 30 min, serwis anuluje kolidujące wyjazdy. Dwie osoby w tej samej sekundzie: wygrywa pierwsza, druga dostaje czytelny komunikat.
-- **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`. Pierwsza osoba z listy oczekujących dostaje ofertę, a jeśli nikt nie czeka, wszyscy poza oddającym dostają „Zwolniło się auto” z wolnym terminem do planowanego końca (0022; bez powiadomienia, gdy zostało ≤ 15 min).
+- **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`. Pierwsza osoba z listy oczekujących dostaje ofertę, a jeśli nikt nie czeka, wszyscy poza oddającym dostają „Zwolniło się auto” z wolnym terminem do planowanego końca (0022; bez powiadomienia, gdy zostało ≤ 15 min). Auto czekające 10 min na osobę z listy jest dla innych widoczne jako „Czeka na osobę z listy do HH:MM” (`waitlist_holds()`, 0023), a nie jako wolne.
 - **Bez osobnego backendu:** Supabase (RLS + funkcje RPC `SECURITY DEFINER`) zamiast własnego API. Mniej elementów, darmowy plan, uprawnienia w jednym miejscu.
 - **Uprawnienia w RLS i RPC:** każdy widzi zajętość wszystkich aut, ale liczniki i przebiegi tylko swoje; odbiór, zwrot, anulowanie, zmiana terminu i role tylko przez funkcje, które sprawdzają właściciela lub admina.
 - **Domena wymuszana w bazie:** konto spoza `ALLOWED_EMAIL_DOMAIN` nie powstanie, a istniejące jest blokowane w Supabase Auth (dane i historia zostają).
