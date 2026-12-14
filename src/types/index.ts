@@ -43,7 +43,7 @@ export interface WaitlistEntry {
 /**
  * Powiadomienie w aplikacji (tabela notifications):
  * slot_free — auto wolne w terminie, na który czekam (lista oczekujących);
- * vehicle_freed — ktoś anulował rezerwację, auto wolne dla wszystkich (0019);
+ * vehicle_freed — ktoś anulował rezerwację (0019) albo oddał auto wcześniej (0022), auto wolne dla wszystkich;
  * late_return — spóźniony zwrot blokuje odbiór następnej osoby (dla spóźnionego i admina);
  * vehicle_back — spóźnione auto wróciło, można odbierać (0021).
  */

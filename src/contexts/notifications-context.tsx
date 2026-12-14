@@ -79,7 +79,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
             : undefined,
         });
       }
-      // Ktoś anulował: pulpit od razu pokazuje auto jako wolne (zielony przycisk rezerwacji).
+      // Ktoś anulował albo oddał auto wcześniej: pulpit od razu pokazuje auto jako wolne (zielony przycisk rezerwacji).
       if (fleetChanged) setVersion((v) => v + 1);
     } catch {
       // Brak powiadomień nie blokuje aplikacji; kolejna próba za 30 s.

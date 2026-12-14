@@ -1482,3 +1482,44 @@ describe("18. Spóźniony zwrot: inne auto albo blokada odbioru", () => {
     assert.equal(await free(180, 240), true); // dalszy termin normalnie wolny
   });
 });
+
+describe("19. Wcześniejszy zwrot → auto wolne i powiadomienie dla wszystkich", () => {
+  const km = async (car) =>
+    (await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [car])).rows[0].current_odometer_km;
+  const freed = async (user) =>
+    (await as(db, user, "SELECT title, body FROM notifications WHERE kind = 'vehicle_freed'")).rows;
+  // Piotr odebrał Octavię na 3 h.
+  async function piotrDriving(endH = 3) {
+    const trip = await reserve(PIOTR, CAR, -0.25, endH);
+    await as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [trip, await km(CAR)]);
+    return trip;
+  }
+
+  test("oddanie przed czasem zwalnia auto i powiadamia wszystkich poza oddającym", async () => {
+    const trip = await piotrDriving();
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 20]);
+
+    // Reszta terminu Piotra jest od razu do wzięcia.
+    await reserve(ANNA, CAR, 0.5, 2.5);
+    const [n] = await freed(ANNA);
+    assert.match(n.title, /Zwolniło się auto: Škoda Octavia/);
+    assert.match(n.body, /ktoś oddał auto wcześniej/);
+    assert.equal((await freed(ADMIN)).length, 1);
+    assert.equal((await freed(PIOTR)).length, 0);
+  });
+
+  test("czekający z listy dostaje ofertę (10 min), a nie ogłoszenie dla wszystkich", async () => {
+    const trip = await piotrDriving();
+    await as(db, ANNA, "SELECT join_waitlist($1, $2, $3, 'Klient')", [CAR, hoursFromNow(1), hoursFromNow(2)]);
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 20]);
+    const all = (await as(db, ANNA, "SELECT kind FROM notifications")).rows.map((r) => r.kind);
+    assert.deepEqual(all, ["slot_free"]);
+    assert.equal((await freed(ADMIN)).length, 0);
+  });
+
+  test("zwrot w ostatnich 15 min albo po czasie nie powiadamia", async () => {
+    const trip = await piotrDriving(0.2);
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 5]);
+    assert.equal((await freed(ANNA)).length, 0);
+  });
+});

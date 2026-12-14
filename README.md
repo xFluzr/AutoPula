@@ -37,7 +37,7 @@ Co warto sprawdzić:
 | 7 | Migracje i dane przykładowe | `supabase/migrations`, `supabase/seed.sql`, `supabase/demo/` |
 | 8 | Testy w GitHub Actions przy każdym pushu | `tests/db/rules.test.mjs`, `.github/workflows/web-ci.yml` |
 | 9 | Vercel, wygodnie na telefonie | mobile-first, dolna nawigacja, arkusze od dołu ekranu |
-| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu dla wszystkich, historia zmian | 0013, 0020, 0019, 0012 |
+| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu i wcześniejszym zwrocie dla wszystkich, historia zmian | 0013, 0020, 0019, 0022, 0012 |
 
 ## Uruchomienie lokalne
 
@@ -99,7 +99,7 @@ npm test            # reguły bazy na prawdziwym Postgresie (PGlite), bez Docker
 npm run lint && npx tsc --noEmit && npm run build
 ```
 
-Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot, uprawnienia, domena, no-show, serwis, historia, lista oczekujących, zmiana terminu. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
+Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot (z powiadomieniem), uprawnienia, domena, no-show, serwis, historia, lista oczekujących, zmiana terminu. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
 
 ## Wdrożenie
 
@@ -132,7 +132,7 @@ Jednorazowo:
 ## Najważniejsze decyzje techniczne
 
 - **Reguły w bazie, nie w formularzu:** brak nakładania się (`EXCLUDE` na przedziale `[planned_start, effective_end)`), licznik nie cofa się, godziny pn–pt 8–18, no-show wygasa po 30 min, serwis anuluje kolidujące wyjazdy. Dwie osoby w tej samej sekundzie: wygrywa pierwsza, druga dostaje czytelny komunikat.
-- **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`, a osoby z listy oczekujących dostają powiadomienie.
+- **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`. Pierwsza osoba z listy oczekujących dostaje ofertę, a jeśli nikt nie czeka, wszyscy poza oddającym dostają „Zwolniło się auto” z wolnym terminem do planowanego końca (0022; bez powiadomienia, gdy zostało ≤ 15 min).
 - **Bez osobnego backendu:** Supabase (RLS + funkcje RPC `SECURITY DEFINER`) zamiast własnego API. Mniej elementów, darmowy plan, uprawnienia w jednym miejscu.
 - **Uprawnienia w RLS i RPC:** każdy widzi zajętość wszystkich aut, ale liczniki i przebiegi tylko swoje; odbiór, zwrot, anulowanie, zmiana terminu i role tylko przez funkcje, które sprawdzają właściciela lub admina.
 - **Domena wymuszana w bazie:** konto spoza `ALLOWED_EMAIL_DOMAIN` nie powstanie, a istniejące jest blokowane w Supabase Auth (dane i historia zostają).
@@ -140,7 +140,7 @@ Jednorazowo:
 - **Prosto dla każdego:** dotknięcie wolnego auta od razu je rezerwuje (bez dodatkowego „Zatwierdź”), a pomyłkę cofa przycisk „Cofnij” w potwierdzeniu. Powiadomienie o zwolnionym aucie zostaje na ekranie do zamknięcia.
 - **Lista oczekujących to kolejka:** zwolnione auto dostaje pierwsza osoba w kolejce, dla której pasuje cały termin. Przez 10 min nikt inny go nie zarezerwuje (trigger na `reservations`), potem oferta przechodzi dalej, a spóźniony trafia na koniec kolejki. Bez crona: przekazanie robi `expire_waitlist()` przy każdym odświeżeniu powiadomień (co 30 s), a sama blokada wygasa punktualnie, bo porównuje z `now()` (0020).
 - **Spóźniony zwrot nie blokuje następnej osoby:** „Odbierz” najpierw woła `prepare_pickup()`. Auto jeszcze w trasie po terminie → rezerwacja sama przechodzi na inne wolne auto („weź Corollę”), a bez wolnego odbiór jest zablokowany, spóźniony i admin dostają powiadomienie, a czekający — „Auto wróciło” po zwrocie. `pickup_vehicle()` też odrzuca odbiór auta w trasie (0021).
-- **Anulowanie widzą wszyscy:** gdy ktoś anuluje zaplanowany wyjazd, każdy poza nim dostaje powiadomienie z autem i terminem (0019). Pomijamy osoby z listy oczekujących (mają już własne), „Cofnij” zaraz po rezerwacji, miniony termin, anulowanie przez serwis (auto dalej zajęte) i auto przejęte przez kolejkę.
+- **Anulowanie i wcześniejszy zwrot widzą wszyscy:** gdy ktoś anuluje zaplanowany wyjazd albo odda auto przed czasem (0022), każdy poza nim dostaje powiadomienie z autem i terminem (0019). Pomijamy osoby z listy oczekujących (mają już własne), „Cofnij” zaraz po rezerwacji, miniony termin, anulowanie przez serwis (auto dalej zajęte) i auto przejęte przez kolejkę.
 - **Powiadomienia na żywo:** Supabase Realtime na tabeli `notifications` (RLS: każdy dostaje tylko swoje); odpytywanie co 30 s zostaje jako zapas.
 - **Testy na prawdziwym Postgresie w procesie (PGlite):** te same migracje co produkcja, szybkie w CI, bez Dockera.
 - **Wdrożenie tylko z GitHuba:** migracje i build w jednym workflow, sekrety w jednym miejscu.
