@@ -43,17 +43,20 @@ export interface WaitlistEntry {
 /**
  * Powiadomienie w aplikacji (tabela notifications):
  * slot_free — auto wolne w terminie, na który czekam (lista oczekujących);
- * vehicle_freed — ktoś anulował rezerwację, auto wolne dla wszystkich (0019).
+ * vehicle_freed — ktoś anulował rezerwację (0019) albo oddał auto wcześniej (0022), auto wolne dla wszystkich;
+ * late_return — spóźniony zwrot blokuje odbiór następnej osoby (dla spóźnionego i admina);
+ * vehicle_back — spóźnione auto wróciło, można odbierać (0021).
  */
 export interface AppNotification {
   id: string;
   user_id: string;
   created_at: string;
-  kind: "slot_free" | "vehicle_freed";
+  kind: "slot_free" | "vehicle_freed" | "late_return" | "vehicle_back";
   title: string;
   body: string;
   waitlist_id: string | null;
   vehicle_id: string | null;
+  reservation_id: string | null;
   read_at: string | null;
 }
 

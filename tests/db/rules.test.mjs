@@ -1393,3 +1393,145 @@ describe("17. Lista oczekujących jako kolejka (10 min dla pierwszej osoby)", ()
     assert.equal((await entry(kasia)).offered_vehicle_id, CAR);
   });
 });
+
+describe("18. Spóźniony zwrot: inne auto albo blokada odbioru", () => {
+  const CAR3 = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+  const km = async (car) =>
+    (await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [car])).rows[0].current_odometer_km;
+  const prepare = async (user, id) =>
+    (await as(db, user, "SELECT prepare_pickup($1) AS r", [id])).rows[0].r;
+  const kinds = async (user, kind) =>
+    (await as(db, user, "SELECT title, body FROM notifications WHERE kind = $1", [kind])).rows;
+  // Rezerwacja wstawiona bez RLS (start w przeszłości), np. Anny od 5 min temu.
+  const raw = async (user, car, startMin, endMin, type = "trip") =>
+    (
+      await db.query(
+        `INSERT INTO reservations (vehicle_id, user_id, type, purpose, planned_start, planned_end)
+         VALUES ($1, $2, $3, 'Klient', now() + make_interval(mins => $4), now() + make_interval(mins => $5))
+         RETURNING id`,
+        [car, user, type, startMin, endMin],
+      )
+    ).rows[0].id;
+
+  // Piotr odebrał Octavię i miał ją oddać 10 min temu; Anna ma ją od 5 min temu.
+  async function piotrLate() {
+    const trip = await reserve(PIOTR, CAR, -0.25, 1);
+    await as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [trip, await km(CAR)]);
+    await db.query("UPDATE reservations SET planned_end = now() - interval '10 minutes' WHERE id = $1", [trip]);
+    const anna = await raw(ANNA, CAR, -5, 120);
+    return { trip, anna };
+  }
+
+  test("inne auto wolne → system sam przenosi rezerwację, odbiór idzie dalej", async () => {
+    const { anna } = await piotrLate();
+    const r = await prepare(ANNA, anna);
+    assert.equal(r.status, "moved");
+    assert.equal(r.from_vehicle, "Škoda Octavia");
+    assert.equal(r.vehicle_id, CAR2);
+    assert.ok(r.plate_number);
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [anna, await km(CAR2)]);
+    const res = (await db.query("SELECT vehicle_id, status FROM reservations WHERE id = $1", [anna])).rows[0];
+    assert.deepEqual(res, { vehicle_id: CAR2, status: "in_progress" });
+  });
+
+  test("brak wolnego auta → blokada, powiadomienie dla spóźnionego i admina; po zwrocie „Auto wróciło”", async () => {
+    const { trip, anna } = await piotrLate();
+    await raw(ADMIN, CAR2, -60, 240, "maintenance");
+    await raw(ADMIN, CAR3, -60, 240, "maintenance");
+
+    const r = await prepare(ANNA, anna);
+    assert.equal(r.status, "blocked");
+    assert.match(r.message, /Škoda Octavia jeszcze nie wróciło \(Piotr M\., planowo do \d\d:\d\d\)/);
+    await prepare(ANNA, anna); // ponowne naciśnięcie nie dubluje powiadomień
+    assert.equal((await kinds(PIOTR, "late_return")).length, 1);
+    assert.match((await kinds(PIOTR, "late_return"))[0].title, /Ktoś czeka na Škoda Octavia/);
+    assert.equal((await kinds(ADMIN, "late_return")).length, 1);
+    assert.equal((await kinds(ANNA, "late_return")).length, 0);
+
+    // Ominięcie kroku przygotowania też nie pozwoli odebrać auta w trasie.
+    assert.equal(await errorCode(as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [anna, await km(CAR)])), "23514");
+
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 40]);
+    assert.equal((await kinds(ANNA, "vehicle_back")).length, 1);
+    assert.equal((await prepare(ANNA, anna)).status, "ok");
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [anna, await km(CAR)]);
+  });
+
+  test("odbiór przed czasem, gdy poprzedni kierowca nie jest jeszcze spóźniony → „poczekaj”", async () => {
+    const trip = await reserve(PIOTR, CAR, -0.25, 1);
+    await as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [trip, await km(CAR)]);
+    await db.query("UPDATE reservations SET planned_end = now() + interval '10 minutes' WHERE id = $1", [trip]);
+    const anna = await raw(ANNA, CAR, 10, 120);
+    const r = await prepare(ANNA, anna);
+    assert.equal(r.status, "wait");
+    assert.equal((await db.query("SELECT vehicle_id FROM reservations WHERE id = $1", [anna])).rows[0].vehicle_id, CAR);
+  });
+
+  test("spóźnione auto nie jest oferowane jako wolne w najbliższych 2 h", async () => {
+    const trip = await reserve(PIOTR, CAR, -0.25, 1);
+    await as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [trip, await km(CAR)]);
+    await db.query("UPDATE reservations SET planned_end = now() - interval '10 minutes' WHERE id = $1", [trip]);
+    const free = async (fromMin, toMin) =>
+      (
+        await db.query(
+          "SELECT vehicle_is_free($1, now() + make_interval(mins => $2), now() + make_interval(mins => $3)) AS f",
+          [CAR, fromMin, toMin],
+        )
+      ).rows[0].f;
+    assert.equal(await free(30, 60), false); // nie wiadomo, kiedy wróci
+    assert.equal(await free(180, 240), true); // dalszy termin normalnie wolny
+  });
+});
+
+describe("19. Wcześniejszy zwrot → auto wolne i powiadomienie dla wszystkich", () => {
+  const km = async (car) =>
+    (await db.query("SELECT current_odometer_km FROM vehicles WHERE id = $1", [car])).rows[0].current_odometer_km;
+  const freed = async (user) =>
+    (await as(db, user, "SELECT title, body FROM notifications WHERE kind = 'vehicle_freed'")).rows;
+  // Piotr odebrał Octavię na 3 h.
+  async function piotrDriving(endH = 3) {
+    const trip = await reserve(PIOTR, CAR, -0.25, endH);
+    await as(db, PIOTR, "SELECT pickup_vehicle($1, $2)", [trip, await km(CAR)]);
+    return trip;
+  }
+
+  test("oddanie przed czasem zwalnia auto i powiadamia wszystkich poza oddającym", async () => {
+    const trip = await piotrDriving();
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 20]);
+
+    // Reszta terminu Piotra jest od razu do wzięcia.
+    await reserve(ANNA, CAR, 0.5, 2.5);
+    const [n] = await freed(ANNA);
+    assert.match(n.title, /Zwolniło się auto: Škoda Octavia/);
+    assert.match(n.body, /ktoś oddał auto wcześniej/);
+    assert.equal((await freed(ADMIN)).length, 1);
+    assert.equal((await freed(PIOTR)).length, 0);
+  });
+
+  test("czekający z listy dostaje ofertę (10 min), a nie ogłoszenie dla wszystkich", async () => {
+    const trip = await piotrDriving();
+    await as(db, ANNA, "SELECT join_waitlist($1, $2, $3, 'Klient')", [CAR, hoursFromNow(1), hoursFromNow(2)]);
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 20]);
+    const all = (await as(db, ANNA, "SELECT kind FROM notifications")).rows.map((r) => r.kind);
+    assert.deepEqual(all, ["slot_free"]);
+    assert.equal((await freed(ADMIN)).length, 0);
+  });
+
+  test("blokada dla osoby z listy jest widoczna dla innych (bez danych osoby), a dla niej nie", async () => {
+    const trip = await piotrDriving();
+    await as(db, ANNA, "SELECT join_waitlist($1, $2, $3, 'Klient')", [CAR, hoursFromNow(1), hoursFromNow(2)]);
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 20]);
+    const seen = (await as(db, PIOTR, "SELECT * FROM waitlist_holds()")).rows;
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].vehicle_id, CAR);
+    assert.ok(seen[0].held_until > new Date());
+    assert.deepEqual(Object.keys(seen[0]).sort(), ["held_until", "id", "vehicle_id", "wanted_end", "wanted_start"]);
+    assert.equal((await as(db, ANNA, "SELECT * FROM waitlist_holds()")).rows.length, 0);
+  });
+
+  test("zwrot w ostatnich 15 min albo po czasie nie powiadamia", async () => {
+    const trip = await piotrDriving(0.2);
+    await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 5]);
+    assert.equal((await freed(ANNA)).length, 0);
+  });
+});

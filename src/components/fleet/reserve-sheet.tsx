@@ -600,6 +600,11 @@ function ReserveForm({
                       </span>
                     ) : conflict?.type === "maintenance" ? (
                       <span className="text-rose-700">Serwis</span>
+                    ) : conflict?.type === "hold" ? (
+                      <span className="text-amber-700">
+                        Czeka na osobę
+                        <br />z listy do {formatTime(conflict.held_until ?? "")}
+                      </span>
                     ) : (
                       <span className="text-amber-700">
                         Zajęte

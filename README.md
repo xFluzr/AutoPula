@@ -37,7 +37,7 @@ Co warto sprawdzić:
 | 7 | Migracje i dane przykładowe | `supabase/migrations`, `supabase/seed.sql`, `supabase/demo/` |
 | 8 | Testy w GitHub Actions przy każdym pushu | `tests/db/rules.test.mjs`, `.github/workflows/web-ci.yml` |
 | 9 | Vercel, wygodnie na telefonie | mobile-first, dolna nawigacja, arkusze od dołu ekranu |
-| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu dla wszystkich, historia zmian | 0013, 0020, 0019, 0012 |
+| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu i wcześniejszym zwrocie dla wszystkich, historia zmian | 0013, 0020, 0019, 0022, 0023, 0012 |
 
 ## Uruchomienie lokalne
 
@@ -99,7 +99,7 @@ npm test            # reguły bazy na prawdziwym Postgresie (PGlite), bez Docker
 npm run lint && npx tsc --noEmit && npm run build
 ```
 
-Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot, uprawnienia, domena, no-show, serwis, historia, lista oczekujących, zmiana terminu. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
+Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot (z powiadomieniem), uprawnienia, domena, no-show, serwis, historia, lista oczekujących, zmiana terminu. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
 
 ## Wdrożenie
 
@@ -125,21 +125,22 @@ Jednorazowo:
 
 ## Funkcje
 
-**Pracownik:** rezerwacja (cel → dzień → godziny → dotknięcie wolnego auta = rezerwacja z „Cofnij”, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem, przepustka dla portiera, odbiór i zwrot z licznikiem, przedłużenie o 30/60 min, anulowanie (pozostali dostają powiadomienie „Zwolniło się auto”), lista oczekujących jako kolejka: zwolnione auto czeka 10 min na pierwszą osobę, potem przechodzi na następną (powiadomienie na żywo, rezerwacja jednym przyciskiem), historia własnych przejazdów i zmian.
+**Pracownik:** rezerwacja (cel → dzień → godziny → dotknięcie wolnego auta = rezerwacja z „Cofnij”, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem, przepustka dla portiera, odbiór i zwrot z licznikiem (gdy poprzedni kierowca się spóźnia — automatycznie inne wolne auto), przedłużenie o 30/60 min, anulowanie (pozostali dostają powiadomienie „Zwolniło się auto”), lista oczekujących jako kolejka: zwolnione auto czeka 10 min na pierwszą osobę, potem przechodzi na następną (powiadomienie na żywo, rezerwacja jednym przyciskiem), historia własnych przejazdów i zmian.
 
 **Administrator:** harmonogram floty („Zwolnij auto” po kliknięciu paska), serwis (anuluje kolidujące rezerwacje), raport za tydzień / miesiąc / rok z eksportem CSV, historia zmian każdej rezerwacji, nadawanie roli admina.
 
 ## Najważniejsze decyzje techniczne
 
 - **Reguły w bazie, nie w formularzu:** brak nakładania się (`EXCLUDE` na przedziale `[planned_start, effective_end)`), licznik nie cofa się, godziny pn–pt 8–18, no-show wygasa po 30 min, serwis anuluje kolidujące wyjazdy. Dwie osoby w tej samej sekundzie: wygrywa pierwsza, druga dostaje czytelny komunikat.
-- **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`, a osoby z listy oczekujących dostają powiadomienie.
+- **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`. Pierwsza osoba z listy oczekujących dostaje ofertę, a jeśli nikt nie czeka, wszyscy poza oddającym dostają „Zwolniło się auto” z wolnym terminem do planowanego końca (0022; bez powiadomienia, gdy zostało ≤ 15 min). Auto czekające 10 min na osobę z listy jest dla innych widoczne jako „Czeka na osobę z listy do HH:MM” (`waitlist_holds()`, 0023), a nie jako wolne.
 - **Bez osobnego backendu:** Supabase (RLS + funkcje RPC `SECURITY DEFINER`) zamiast własnego API. Mniej elementów, darmowy plan, uprawnienia w jednym miejscu.
 - **Uprawnienia w RLS i RPC:** każdy widzi zajętość wszystkich aut, ale liczniki i przebiegi tylko swoje; odbiór, zwrot, anulowanie, zmiana terminu i role tylko przez funkcje, które sprawdzają właściciela lub admina.
 - **Domena wymuszana w bazie:** konto spoza `ALLOWED_EMAIL_DOMAIN` nie powstanie, a istniejące jest blokowane w Supabase Auth (dane i historia zostają).
 - **Historia zmian rezerwacji** zapisywana triggerem (kto, kiedy, co) dla każdej ścieżki zapisu.
 - **Prosto dla każdego:** dotknięcie wolnego auta od razu je rezerwuje (bez dodatkowego „Zatwierdź”), a pomyłkę cofa przycisk „Cofnij” w potwierdzeniu. Powiadomienie o zwolnionym aucie zostaje na ekranie do zamknięcia.
 - **Lista oczekujących to kolejka:** zwolnione auto dostaje pierwsza osoba w kolejce, dla której pasuje cały termin. Przez 10 min nikt inny go nie zarezerwuje (trigger na `reservations`), potem oferta przechodzi dalej, a spóźniony trafia na koniec kolejki. Bez crona: przekazanie robi `expire_waitlist()` przy każdym odświeżeniu powiadomień (co 30 s), a sama blokada wygasa punktualnie, bo porównuje z `now()` (0020).
-- **Anulowanie widzą wszyscy:** gdy ktoś anuluje zaplanowany wyjazd, każdy poza nim dostaje powiadomienie z autem i terminem (0019). Pomijamy osoby z listy oczekujących (mają już własne), „Cofnij” zaraz po rezerwacji, miniony termin, anulowanie przez serwis (auto dalej zajęte) i auto przejęte przez kolejkę.
+- **Spóźniony zwrot nie blokuje następnej osoby:** „Odbierz” najpierw woła `prepare_pickup()`. Auto jeszcze w trasie po terminie → rezerwacja sama przechodzi na inne wolne auto („weź Corollę”), a bez wolnego odbiór jest zablokowany, spóźniony i admin dostają powiadomienie, a czekający — „Auto wróciło” po zwrocie. `pickup_vehicle()` też odrzuca odbiór auta w trasie (0021).
+- **Anulowanie i wcześniejszy zwrot widzą wszyscy:** gdy ktoś anuluje zaplanowany wyjazd albo odda auto przed czasem (0022), każdy poza nim dostaje powiadomienie z autem i terminem (0019). Pomijamy osoby z listy oczekujących (mają już własne), „Cofnij” zaraz po rezerwacji, miniony termin, anulowanie przez serwis (auto dalej zajęte) i auto przejęte przez kolejkę.
 - **Powiadomienia na żywo:** Supabase Realtime na tabeli `notifications` (RLS: każdy dostaje tylko swoje); odpytywanie co 30 s zostaje jako zapas.
 - **Testy na prawdziwym Postgresie w procesie (PGlite):** te same migracje co produkcja, szybkie w CI, bez Dockera.
 - **Wdrożenie tylko z GitHuba:** migracje i build w jednym workflow, sekrety w jednym miejscu.
@@ -155,14 +156,14 @@ Jednorazowo:
 | Portier bez roli w systemie | Przepustka w telefonie pracownika, odbiór najwcześniej 15 min przed startem | Portier sprawdza wzrokowo, bez osobnego konta |
 | Liczniki aut jawne dla wszystkich | Kolumny publiczne + `vehicle_odometers()` | Wymaganie 5: liczniki tylko swoje |
 | Konto spoza domeny tylko nie powstaje | Istniejące konta spoza domeny są blokowane | Zmiana `ALLOWED_EMAIL_DOMAIN` musi działać także wstecz |
-| Spóźnienie: ostrzeżenie dla następnej osoby i admina | Ostrzeżenie tylko dla spóźnionego, zwrot zawsze się zapisuje | Nie zdążyłem; opisane w ograniczeniach |
+| Spóźnienie: ostrzeżenie dla następnej osoby i admina | Przy odbiorze: automatycznie inne wolne auto, a bez niego blokada + powiadomienie dla spóźnionego i admina | Ostrzeżenie samo nie daje auta; następna osoba ma od razu dostać inne, bez wybierania |
 
 Doszła też zmiana terminu przez pracownika: przy „anuluj i zarezerwuj od nowa” auto mógł w międzyczasie zająć ktoś inny.
 
 ## Znane ograniczenia
 
 - Powiadomienia tylko w otwartej aplikacji (na żywo, w zapasie co 30 s), bez e-maila i pusha.
-- Spóźniony zwrot nie ostrzega następnej osoby ani admina: harmonogram pokazuje rezerwację do planowanej godziny końca, więc w czasie spóźnienia auto wygląda na wolne.
+- Spóźnienie wykrywamy dopiero, gdy następna osoba naciśnie „Odbierz” (bez crona). Wcześniej harmonogram pokazuje rezerwację spóźnionego do planowanej godziny końca.
 - Oferta z kolejki przechodzi na następną osobę przy najbliższym odświeżeniu u kogokolwiek z otwartą aplikacją (do 30 s po upływie 10 min); gdy nikt nie ma jej otwartej, następna osoba dowie się później. Blokada auta wygasa jednak punktualnie.
 - Gdy nikt z kolejki nie weźmie auta, pozostali nie dostają ogłoszenia „Zwolniło się auto” — widzą je jako wolne na pulpicie.
 - Wygasanie no-show bez crona: przy odczycie i przy nowej rezerwacji.

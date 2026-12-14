@@ -228,6 +228,17 @@ export type Database = {
       leave_waitlist: { Args: { p_waitlist_id: string }; Returns: undefined };
       claim_waitlist: { Args: { p_waitlist_id: string }; Returns: string };
       expire_waitlist: { Args: Record<never, never>; Returns: undefined };
+      prepare_pickup: { Args: { p_reservation_id: string }; Returns: unknown };
+      waitlist_holds: {
+        Args: Record<never, never>;
+        Returns: {
+          id: string;
+          vehicle_id: string;
+          wanted_start: string;
+          wanted_end: string;
+          held_until: string;
+        }[];
+      };
       mark_notifications_read: { Args: Record<never, never>; Returns: undefined };
       fleet_report: {
         Args: { p_period: string; p_day: string };

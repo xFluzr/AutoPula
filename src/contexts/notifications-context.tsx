@@ -67,7 +67,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       for (const n of list) {
         if (n.read_at || toasted.current.has(n.id)) continue;
         toasted.current.add(n.id);
-        if (n.kind === "vehicle_freed") fleetChanged = true;
+        if (n.kind === "vehicle_freed" || n.kind === "vehicle_back") fleetChanged = true;
         const canClaim = n.waitlist_id != null && waitingIds.has(n.waitlist_id);
         // Zostaje na ekranie do zamknięcia: łatwo przeoczyć 15-sekundowy dymek.
         toast(n.title, {
@@ -79,7 +79,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
             : undefined,
         });
       }
-      // Ktoś anulował: pulpit od razu pokazuje auto jako wolne (zielony przycisk rezerwacji).
+      // Ktoś anulował albo oddał auto wcześniej: pulpit od razu pokazuje auto jako wolne (zielony przycisk rezerwacji).
       if (fleetChanged) setVersion((v) => v + 1);
     } catch {
       // Brak powiadomień nie blokuje aplikacji; kolejna próba za 30 s.

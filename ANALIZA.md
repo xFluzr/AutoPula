@@ -58,8 +58,8 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 
 | # | Sytuacja | Zachowanie |
 |---|----------|------------|
-| 1 | Wcześniejszy zwrot | `actual_end` skraca blokadę, slot wolny od razu |
-| 2 | Spóźnienie, ktoś czeka | Zwrot zapisuje się bez blokady (zakończona rezerwacja nie koliduje z następną); spóźniony widzi na karcie „Spóźniony zwrot” i godzinę planowanego zwrotu |
+| 1 | Wcześniejszy zwrot | `actual_end` skraca blokadę, slot wolny od razu; pierwsza osoba z listy oczekujących dostaje ofertę, a gdy nikt nie czeka — wszyscy dostają powiadomienie „Zwolniło się auto” na resztę terminu |
+| 2 | Spóźnienie, ktoś czeka | Przy „Odbierz” system sprawdza, czy auto wróciło. Jeśli nie, sam przenosi rezerwację na inne wolne auto (pracownik nie wybiera); gdy wolnego nie ma, blokuje odbiór z informacją, kto i do kiedy miał auto, i powiadamia spóźnionego oraz admina. Po zwrocie czekający dostaje „Auto wróciło”. Spóźnione auto nie jest oferowane jako wolne przez najbliższe 2 h. Zwrot zawsze się zapisuje |
 | 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
 | 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
 | 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg okresu zakończenia |
@@ -75,7 +75,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 15 | Kluczyk bez rezerwacji | Portier wydaje kluczyk tylko po zielonej przepustce w telefonie (od 15 min przed startem); żywy zegar utrudnia pokazanie zrzutu ekranu |
 | 16 | Rezerwacja na jutro założona dziś wieczorem | Dozwolona: rezerwować można o każdej porze, termin musi mieścić się w pn–pt 8–18. Odbiór najwcześniej 15 min przed startem (RPC), więc nie da się wejść w cudzy przedział |
 | 17 | Spór „kto anulował / przedłużył?” | Historia zmian rezerwacji w bazie (trigger): kto, kiedy, co; wygaśnięcie jako „System” |
-| 18 | Wszystkie auta zajęte w wybranym terminie | Lista oczekujących: powiadomienie w aplikacji, gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot); kolejka: auto czeka 10 min na pierwszą zapisaną osobę, potem przechodzi na następną (spóźniony na koniec kolejki); rezerwacja jednym dotknięciem. Anulowanie dodatkowo powiadamia wszystkich pozostałych — także tych, którzy nie zapisali się na listę |
+| 18 | Wszystkie auta zajęte w wybranym terminie | Lista oczekujących: powiadomienie w aplikacji, gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot); kolejka: auto czeka 10 min na pierwszą zapisaną osobę, potem przechodzi na następną (pozostali widzą to auto jako „Czeka na osobę z listy do HH:MM”) (spóźniony na koniec kolejki); rezerwacja jednym dotknięciem. Anulowanie i wcześniejszy zwrot dodatkowo powiadamiają wszystkich pozostałych — także tych, którzy nie zapisali się na listę |
 | 19 | Odejście / zastępstwo administratora | Admin nadaje rolę innym w aplikacji; sobie roli nie odbierze, więc zawsze zostaje co najmniej jeden admin; konta demo nie mogą być adminem |
 | 20 | Zmiana domeny firmy / zwolniony pracownik z innej domeny | Baza blokuje logowanie i odświeżanie sesji kontom spoza domeny i odbiera im uprawnienia admina; dane zostają, blokada znika, gdy domena wróci |
 | 21 | Zmiana planów: wyjazd przesunięty na inną godzinę | Pracownik sam zmienia termin (lub auto) przed odbiorem, jeśli jest wolne — bez anulowania i ryzyka utraty auta; pasek wolnych godzin podpowiada termin; zwolniony stary termin powiadamia listę oczekujących |
