@@ -1535,3 +1535,25 @@ describe("19. Wcześniejszy zwrot → auto wolne i powiadomienie dla wszystkich"
     assert.equal((await freed(ANNA)).length, 0);
   });
 });
+
+describe("20. Usuwanie powiadomień", () => {
+  const count = async (user) =>
+    (await as(db, user, "SELECT count(*)::int AS n FROM notifications")).rows[0].n;
+  const notify = (user, title) =>
+    db.query("INSERT INTO notifications (user_id, kind, title, body) VALUES ($1, 'vehicle_freed', $2, '')", [
+      user,
+      title,
+    ]);
+
+  test("pracownik usuwa własne (pojedynczo i wszystkie), cudzych nie ruszy", async () => {
+    await notify(ANNA, "a1");
+    await notify(ANNA, "a2");
+    await notify(PIOTR, "p1");
+    await as(db, ANNA, "DELETE FROM notifications WHERE title = 'a1'");
+    assert.equal(await count(ANNA), 1);
+    // „Usuń wszystkie” bez warunku na użytkownika: RLS zawęża do własnych.
+    await as(db, ANNA, "DELETE FROM notifications");
+    assert.equal(await count(ANNA), 0);
+    assert.equal(await count(PIOTR), 1);
+  });
+});

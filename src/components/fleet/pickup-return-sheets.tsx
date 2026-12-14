@@ -128,7 +128,8 @@ type ReturnProps = {
   onOpenChange: (open: boolean) => void;
   reservation: Reservation;
   suggestedStartKm: number;
-  onDone: () => void;
+  /** Wywołane po zapisaniu zwrotu z wpisanym licznikiem. */
+  onDone: (odometerKm: number) => void;
 };
 
 function ReturnForm({
@@ -160,9 +161,9 @@ function ReturnForm({
       toast.error(result.error);
       return;
     }
-    toast.success("Auto zwrócone", { description: "Od teraz jest wolne dla innych." });
+    toast.success("Auto zwrócone", { description: "Pokaż ekran portierowi i oddaj kluczyk." });
     onOpenChange(false);
-    onDone();
+    onDone(value);
   }
 
   return (
@@ -218,8 +219,8 @@ export function ReturnSheet({
     <ResponsiveSheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Zwróć auto"
-      description="Po zwrocie auto od razu jest wolne dla innych."
+      title="Zwrot kluczyków"
+      description="Wpisz licznik — dopiero potem portier zobaczy potwierdzenie zwrotu."
     >
       {open ? (
         <ReturnForm

@@ -594,6 +594,14 @@ export async function markNotificationsRead(): Promise<void> {
   await getSupabaseBrowserClient().rpc("mark_notifications_read");
 }
 
+/** Usuwa moje powiadomienia (RLS pilnuje, że tylko własne); bez `ids` — wszystkie. */
+export async function deleteNotifications(ids?: string[]): Promise<Result> {
+  const supabase = getSupabaseBrowserClient();
+  const query = supabase.from("notifications").delete();
+  const { error } = ids ? await query.in("id", ids) : await query.not("id", "is", null);
+  return error ? { ok: false, error: toMessage(error) } : { ok: true };
+}
+
 /** Raport floty za tydzień / miesiąc / rok zawierający dzień `day` (yyyy-MM-dd). */
 export async function fetchFleetReport(
   period: "week" | "month" | "year",

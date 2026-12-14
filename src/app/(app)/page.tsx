@@ -7,6 +7,7 @@ import { ReservationDetailsSheet } from "@/components/admin/reservation-details-
 import { ActiveReservationCard } from "@/components/fleet/active-reservation-card";
 import { DayTimeline } from "@/components/fleet/day-timeline";
 import { KeyPass } from "@/components/fleet/key-pass";
+import { KeyReturnPass, type KeyReturn } from "@/components/fleet/key-return-pass";
 import { PickupSheet, ReturnSheet } from "@/components/fleet/pickup-return-sheets";
 import { ReserveSheet } from "@/components/fleet/reserve-sheet";
 import { VehicleCards } from "@/components/fleet/vehicle-cards";
@@ -44,6 +45,7 @@ export default function DashboardPage() {
   const [pickupOpen, setPickupOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [passOpen, setPassOpen] = useState(false);
+  const [keyReturn, setKeyReturn] = useState<KeyReturn | null>(null);
   const [selected, setSelected] = useState<ReservationWithMeta | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
 
@@ -176,10 +178,21 @@ export default function DashboardPage() {
             onOpenChange={setReturnOpen}
             reservation={active}
             suggestedStartKm={startKm}
-            onDone={reload}
+            onDone={(odometerKm) => {
+              // Ekran dla portiera dopiero po zapisaniu licznika (rezerwacja zaraz zniknie z karty).
+              setKeyReturn({
+                fullName: user?.full_name ?? "",
+                vehicleName: activeVehicle.name,
+                plateNumber: activeVehicle.plate_number,
+                odometerKm,
+                returnedAt: new Date(),
+              });
+              void reload();
+            }}
           />
         </>
       ) : null}
+      {keyReturn ? <KeyReturnPass data={keyReturn} onClose={() => setKeyReturn(null)} /> : null}
     </>
   );
 
