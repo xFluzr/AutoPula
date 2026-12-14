@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/auth-context";
 import {
   claimWaitlist,
+  deleteNotifications,
   expireWaitlist,
   fetchMyWaitlist,
   fetchNotifications,
@@ -25,6 +26,8 @@ type Ctx = {
   version: number;
   refresh: () => Promise<void>;
   markAllRead: () => Promise<void>;
+  /** Usuwa wskazane powiadomienia, a bez argumentu — wszystkie moje. */
+  remove: (ids?: string[]) => Promise<void>;
   claim: (waitlistId: string) => Promise<boolean>;
   leave: (waitlistId: string) => Promise<boolean>;
 };
@@ -42,6 +45,8 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
   const [version, setVersion] = useState(0);
   const toasted = useRef(new Set<string>());
+  // Toast powstaje w refresh(), a remove() jest zdefiniowane niżej — ref zrywa ten cykl.
+  const removeRef = useRef<(ids?: string[]) => Promise<void>>(async () => {});
 
   const claim = useCallback(async (waitlistId: string) => {
     const result = await claimWaitlist(waitlistId);
@@ -71,12 +76,14 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
         const canClaim = n.waitlist_id != null && waitingIds.has(n.waitlist_id);
         // Zostaje na ekranie do zamknięcia: łatwo przeoczyć 15-sekundowy dymek.
         toast(n.title, {
+          id: n.id,
           description: n.body,
           duration: Infinity,
           closeButton: true,
           action: canClaim
             ? { label: "Zarezerwuj", onClick: () => void claim(n.waitlist_id!) }
             : undefined,
+          cancel: { label: "Usuń", onClick: () => void removeRef.current([n.id]) },
         });
       }
       // Ktoś anulował albo oddał auto wcześniej: pulpit od razu pokazuje auto jako wolne (zielony przycisk rezerwacji).
@@ -128,6 +135,22 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     setNotifications((list) => list.map((n) => (n.read_at ? n : { ...n, read_at: now })));
   }, [notifications]);
 
+  const remove = useCallback(async (ids?: string[]) => {
+    const result = await deleteNotifications(ids);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    setNotifications((list) => {
+      const gone = ids ?? list.map((n) => n.id);
+      gone.forEach((id) => toast.dismiss(id));
+      return ids ? list.filter((n) => !ids.includes(n.id)) : [];
+    });
+  }, []);
+  useEffect(() => {
+    removeRef.current = remove;
+  }, [remove]);
+
   const leave = useCallback(
     async (waitlistId: string) => {
       const result = await leaveWaitlist(waitlistId);
@@ -149,10 +172,11 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
       version,
       refresh,
       markAllRead,
+      remove,
       claim,
       leave,
     }),
-    [notifications, waitlist, version, refresh, markAllRead, claim, leave],
+    [notifications, waitlist, version, refresh, markAllRead, remove, claim, leave],
   );
 
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;

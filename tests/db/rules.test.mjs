@@ -658,13 +658,27 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
           GROUP BY type, status ORDER BY type, status`,
       )
     ).rows;
-    assert.deepEqual(dec, [
-      { type: "maintenance", status: "booked", n: 2 },
-      { type: "trip", status: "booked", n: 12 }, // 13 zaplanowanych minus kolizja z prawdziwą rezerwacją
-      { type: "trip", status: "cancelled", n: 1 },
-      { type: "trip", status: "completed", n: 9 },
-      { type: "trip", status: "expired", n: 1 },
-    ]);
+    // Zaplanowane demo, których start minął (+30 min), wygasają jako no-show przy kolejnym
+    // INSERT-cie (0009) — wynik zależy od dnia uruchomienia testu (tydzień 14–18.12).
+    const overdue = (
+      await one(
+        `SELECT count(*)::int AS n FROM reservations
+          WHERE id::text LIKE 'dddddddd-0000-0000-0001-%' AND type = 'trip'
+            AND planned_start >= '2026-12-14' AND status IN ('booked', 'expired')
+            AND planned_start + no_show_grace() < now()`,
+      )
+    ).n;
+    assert.deepEqual(
+      dec.filter((r) => r.n > 0),
+      [
+        { type: "maintenance", status: "booked", n: 2 },
+        // 13 zaplanowanych minus kolizja z prawdziwą rezerwacją, minus te po terminie.
+        { type: "trip", status: "booked", n: 12 - overdue },
+        { type: "trip", status: "cancelled", n: 1 },
+        { type: "trip", status: "completed", n: 9 },
+        { type: "trip", status: "expired", n: 1 + overdue },
+      ].filter((r) => r.n > 0),
+    );
 
     // Prawdziwa rezerwacja nietknięta, demo z nią kolidujące pominięte.
     assert.equal((await one("SELECT status FROM reservations WHERE id = $1", [real])).status, "booked");
@@ -1533,5 +1547,27 @@ describe("19. Wcześniejszy zwrot → auto wolne i powiadomienie dla wszystkich"
     const trip = await piotrDriving(0.2);
     await as(db, PIOTR, "SELECT return_vehicle($1, $2)", [trip, (await km(CAR)) + 5]);
     assert.equal((await freed(ANNA)).length, 0);
+  });
+});
+
+describe("20. Usuwanie powiadomień", () => {
+  const count = async (user) =>
+    (await as(db, user, "SELECT count(*)::int AS n FROM notifications")).rows[0].n;
+  const notify = (user, title) =>
+    db.query("INSERT INTO notifications (user_id, kind, title, body) VALUES ($1, 'vehicle_freed', $2, '')", [
+      user,
+      title,
+    ]);
+
+  test("pracownik usuwa własne (pojedynczo i wszystkie), cudzych nie ruszy", async () => {
+    await notify(ANNA, "a1");
+    await notify(ANNA, "a2");
+    await notify(PIOTR, "p1");
+    await as(db, ANNA, "DELETE FROM notifications WHERE title = 'a1'");
+    assert.equal(await count(ANNA), 1);
+    // „Usuń wszystkie” bez warunku na użytkownika: RLS zawęża do własnych.
+    await as(db, ANNA, "DELETE FROM notifications");
+    assert.equal(await count(ANNA), 0);
+    assert.equal(await count(PIOTR), 1);
   });
 });

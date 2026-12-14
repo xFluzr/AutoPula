@@ -125,7 +125,7 @@ Jednorazowo:
 
 ## Funkcje
 
-**Pracownik:** rezerwacja (cel → dzień → godziny → dotknięcie wolnego auta = rezerwacja z „Cofnij”, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem, przepustka dla portiera, odbiór i zwrot z licznikiem (gdy poprzedni kierowca się spóźnia — automatycznie inne wolne auto), przedłużenie o 30/60 min, anulowanie (pozostali dostają powiadomienie „Zwolniło się auto”), lista oczekujących jako kolejka: zwolnione auto czeka 10 min na pierwszą osobę, potem przechodzi na następną (powiadomienie na żywo, rezerwacja jednym przyciskiem), historia własnych przejazdów i zmian.
+**Pracownik:** rezerwacja (cel → dzień → godziny → dotknięcie wolnego auta = rezerwacja z „Cofnij”, także kilkudniowa) z paskiem wolnych godzin danego dnia, zmiana terminu lub auta przed odbiorem, przepustka dla portiera przy odbiorze, „Zwrot kluczyków”: najpierw licznik w aplikacji, dopiero potem ekran „Przyjmij kluczyk” dla portiera, odbiór i zwrot z licznikiem (gdy poprzedni kierowca się spóźnia — automatycznie inne wolne auto), przedłużenie o 30/60 min, anulowanie (pozostali dostają powiadomienie „Zwolniło się auto”), lista oczekujących jako kolejka: zwolnione auto czeka 10 min na pierwszą osobę, potem przechodzi na następną (powiadomienie na żywo, rezerwacja jednym przyciskiem), historia własnych przejazdów i zmian, powiadomienia do usunięcia pojedynczo albo wszystkie (0024).
 
 **Administrator:** harmonogram floty („Zwolnij auto” po kliknięciu paska), serwis (anuluje kolidujące rezerwacje), raport za tydzień / miesiąc / rok z eksportem CSV, historia zmian każdej rezerwacji, nadawanie roli admina.
 
@@ -153,7 +153,7 @@ Jednorazowo:
 | No-show: admin anuluje ręcznie | Automatyczne wygasanie po 30 min | Ręczne zwalnianie zostawiało ten sam problem co rezerwacje „na wszelki wypadek” |
 | Lista oczekujących i historia zmian „po MVP” | W MVP | Wszystkie 4 nieobsłużone prośby z tygodnia mieściły się w czasie zwolnionym przez wcześniejsze zwroty — trzeba o tym powiadomić czekających |
 | Raport miesięczny | Tydzień / miesiąc / rok | Tydzień z analizy da się porównać 1:1 z arkuszem |
-| Portier bez roli w systemie | Przepustka w telefonie pracownika, odbiór najwcześniej 15 min przed startem | Portier sprawdza wzrokowo, bez osobnego konta |
+| Portier bez roli w systemie | Przepustka w telefonie pracownika, odbiór najwcześniej 15 min przed startem; przy zwrocie ekran „Przyjmij kluczyk” pojawia się dopiero po wpisaniu licznika | Portier sprawdza wzrokowo, bez osobnego konta; zwrot kluczyka wymusza wpisanie przebiegu |
 | Liczniki aut jawne dla wszystkich | Kolumny publiczne + `vehicle_odometers()` | Wymaganie 5: liczniki tylko swoje |
 | Konto spoza domeny tylko nie powstaje | Istniejące konta spoza domeny są blokowane | Zmiana `ALLOWED_EMAIL_DOMAIN` musi działać także wstecz |
 | Spóźnienie: ostrzeżenie dla następnej osoby i admina | Przy odbiorze: automatycznie inne wolne auto, a bez niego blokada + powiadomienie dla spóźnionego i admina | Ostrzeżenie samo nie daje auta; następna osoba ma od razu dostać inne, bez wybierania |

@@ -147,9 +147,13 @@ export function ActiveReservationCard({
         {inProgress ? (
           <>
             <Button size="touch" className="h-14 w-full rounded-2xl text-base" onClick={onReturn}>
-              Zwróć auto
+              <KeyRound className="size-5" />
+              Zwrot kluczyków
             </Button>
-            <div className="grid grid-cols-3 gap-2">
+            <p className="text-center text-xs text-zinc-500">
+              Najpierw licznik, potem ekran dla portiera
+            </p>
+            <div className="grid grid-cols-2 gap-2">
               {([30, 60] as const).map((m) => (
                 <Button
                   key={m}
@@ -161,10 +165,6 @@ export function ActiveReservationCard({
                   +{m} min
                 </Button>
               ))}
-              <Button variant="outline" className="h-11 rounded-xl bg-white text-sm" onClick={onShowPass}>
-                <KeyRound className="size-4" />
-                Przepustka
-              </Button>
             </div>
           </>
         ) : null}
