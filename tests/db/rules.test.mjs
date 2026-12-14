@@ -658,13 +658,27 @@ describe("Dane demo dla produkcji (supabase/demo/produkcja.sql)", () => {
           GROUP BY type, status ORDER BY type, status`,
       )
     ).rows;
-    assert.deepEqual(dec, [
-      { type: "maintenance", status: "booked", n: 2 },
-      { type: "trip", status: "booked", n: 12 }, // 13 zaplanowanych minus kolizja z prawdziwą rezerwacją
-      { type: "trip", status: "cancelled", n: 1 },
-      { type: "trip", status: "completed", n: 9 },
-      { type: "trip", status: "expired", n: 1 },
-    ]);
+    // Zaplanowane demo, których start minął (+30 min), wygasają jako no-show przy kolejnym
+    // INSERT-cie (0009) — wynik zależy od dnia uruchomienia testu (tydzień 14–18.12).
+    const overdue = (
+      await one(
+        `SELECT count(*)::int AS n FROM reservations
+          WHERE id::text LIKE 'dddddddd-0000-0000-0001-%' AND type = 'trip'
+            AND planned_start >= '2026-12-14' AND status IN ('booked', 'expired')
+            AND planned_start + no_show_grace() < now()`,
+      )
+    ).n;
+    assert.deepEqual(
+      dec.filter((r) => r.n > 0),
+      [
+        { type: "maintenance", status: "booked", n: 2 },
+        // 13 zaplanowanych minus kolizja z prawdziwą rezerwacją, minus te po terminie.
+        { type: "trip", status: "booked", n: 12 - overdue },
+        { type: "trip", status: "cancelled", n: 1 },
+        { type: "trip", status: "completed", n: 9 },
+        { type: "trip", status: "expired", n: 1 + overdue },
+      ].filter((r) => r.n > 0),
+    );
 
     // Prawdziwa rezerwacja nietknięta, demo z nią kolidujące pominięte.
     assert.equal((await one("SELECT status FROM reservations WHERE id = $1", [real])).status, "booked");
