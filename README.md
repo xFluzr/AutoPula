@@ -31,13 +31,13 @@ Co warto sprawdzić:
 | 1 | Google + domena z ENV | `ALLOWED_EMAIL_DOMAIN`; sprawdzana w `/auth/callback`, `src/proxy.ts` i w bazie (migracje 0003, 0008, 0016) |
 | 2 | Role, serwis, anulowanie cudzych | panel Administracja; serwis anuluje kolidujące wyjazdy (0011) |
 | 3 | Rezerwacje kilkudniowe, brak nakładania w bazie | `EXCLUDE USING gist` (0001); testy „3.” |
-| 4 | Wydanie/zwrot, wcześniejszy zwrot zwalnia auto, licznik się nie cofa | `effective_end`, triggery licznika (0001); testy „4.” |
+| 4 | Wydanie/zwrot, wcześniejszy zwrot zwalnia auto, licznik się nie cofa | `effective_end`, triggery licznika (0001), spóźniony zwrot (0021); testy „4.”, „18.”, „19.” |
 | 5 | RLS: zajętość dla wszystkich, przebiegi tylko swoje | polityki RLS (0002, 0003); testy „5.” |
 | 6 | Raport miesięczny + CSV | `fleet_report()` (0014), dodatkowo tydzień i rok |
 | 7 | Migracje i dane przykładowe | `supabase/migrations`, `supabase/seed.sql`, `supabase/demo/` |
 | 8 | Testy w GitHub Actions przy każdym pushu | `tests/db/rules.test.mjs`, `.github/workflows/web-ci.yml` |
 | 9 | Vercel, wygodnie na telefonie | mobile-first, dolna nawigacja, arkusze od dołu ekranu |
-| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu i wcześniejszym zwrocie dla wszystkich, historia zmian | 0013, 0020, 0019, 0022, 0023, 0012 |
+| + | Lista oczekujących jako kolejka (auto czeka 10 min na pierwszą osobę), powiadomienie o anulowaniu i wcześniejszym zwrocie dla wszystkich, powiadomienia na żywo i ich usuwanie, historia zmian | 0013, 0020, 0023, 0019, 0022, 0018, 0024, 0012 |
 
 ## Uruchomienie lokalne
 
@@ -99,7 +99,7 @@ npm test            # reguły bazy na prawdziwym Postgresie (PGlite), bez Docker
 npm run lint && npx tsc --noEmit && npm run build
 ```
 
-Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot (z powiadomieniem), uprawnienia, domena, no-show, serwis, historia, lista oczekujących, zmiana terminu. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
+Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot (z powiadomieniem dla wszystkich), uprawnienia, domena, no-show, serwis, historia, lista oczekujących i kolejka 10 min, zmiana terminu, anulowanie z powiadomieniem, spóźniony zwrot, usuwanie powiadomień. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
 
 ## Wdrożenie
 
@@ -156,6 +156,8 @@ Jednorazowo:
 | Portier bez roli w systemie | Przepustka w telefonie pracownika, odbiór najwcześniej 15 min przed startem; przy zwrocie ekran „Przyjmij kluczyk” pojawia się dopiero po wpisaniu licznika | Portier sprawdza wzrokowo, bez osobnego konta; zwrot kluczyka wymusza wpisanie przebiegu |
 | Liczniki aut jawne dla wszystkich | Kolumny publiczne + `vehicle_odometers()` | Wymaganie 5: liczniki tylko swoje |
 | Konto spoza domeny tylko nie powstaje | Istniejące konta spoza domeny są blokowane | Zmiana `ALLOWED_EMAIL_DOMAIN` musi działać także wstecz |
+| Lista oczekujących: powiadomienie dla wszystkich czekających naraz | Kolejka: auto czeka 10 min na pierwszą osobę, potem przechodzi dalej | Przy dwóch osobach na ten sam termin wygrywał szybszy telefon, a nie ten, kto zapisał się wcześniej |
+| Powiadomienie o zwolnionym aucie tylko dla listy oczekujących | Anulowanie i wcześniejszy zwrot ogłaszane wszystkim | Kto się nie zapisał, nie wiedział, że auto stoi wolne |
 | Spóźnienie: ostrzeżenie dla następnej osoby i admina | Przy odbiorze: automatycznie inne wolne auto, a bez niego blokada + powiadomienie dla spóźnionego i admina | Ostrzeżenie samo nie daje auta; następna osoba ma od razu dostać inne, bez wybierania |
 
 Doszła też zmiana terminu przez pracownika: przy „anuluj i zarezerwuj od nowa” auto mógł w międzyczasie zająć ktoś inny.

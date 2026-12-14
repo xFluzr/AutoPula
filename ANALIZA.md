@@ -38,7 +38,8 @@ Wszystkie 4 prośby z czatu dało się obsłużyć obecnymi autami, bo auta wrac
 | wt Anna K. 14–17 | Corolla | 13:00 (#5) |
 | czw Piotr M. 11–17 | Octavia | 10:30 (#9) |
 | czw Kasia L. 13–15 | Transporter | 12:15 (#11) |
- Czwarte auto obniżyłoby wykorzystanie do ok. **39%** (78 h 25 m z 200 h).
+
+Czwarte auto obniżyłoby wykorzystanie do ok. **39%** (78 h 25 m z 200 h).
 
 ## 2. Przyczyna i rozwiązanie
 
@@ -46,7 +47,7 @@ Wszystkie 4 prośby z czatu dało się obsłużyć obecnymi autami, bo auta wrac
 
 **Jak aplikacja usuwa problem:**
 
-1. Zwrot zwalnia slot od razu (stan licznika w telefonie).
+1. Zwrot zwalnia slot od razu (stan licznika w telefonie), a o wolnym aucie dowiaduje się pierwsza osoba z listy oczekujących albo, gdy nikt nie czeka, cała firma. W tygodniu z analizy wszystkie 4 prośby z czatu trafiłyby tak na auto oddane przed czasem.
 2. Rezerwacja <30 s, krótkie domyślne przedziały, „Przedłuż o 30/60 min”.
 3. Raport za tydzień, miesiąc lub rok: przebieg i wykorzystanie każdego auta, nieobsłużone prośby; dla każdego pracownika łączne km, każdy wyjazd (data, auto, cel, liczniki), godziny zarezerwowane vs faktyczne, nieodebrane rezerwacje.
 
@@ -73,6 +74,8 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 13 | Rezerwacja poza 8:00–18:00 lub w weekend | Odrzucona w bazie (trigger); serwis admina bez ograniczeń |
 | 14 | Przedłużenie, gdy następna osoba już zarezerwowała | Odrzucone (`EXCLUDE`), czytelny komunikat w aplikacji |
 | 15 | Kluczyk bez rezerwacji | Portier wydaje kluczyk tylko po zielonej przepustce w telefonie (od 15 min przed startem); żywy zegar utrudnia pokazanie zrzutu ekranu |
+| 22 | Zwrot kluczyka bez wpisania licznika | „Zwrot kluczyków” najpierw prosi o licznik; ekran „PRZYJMIJ KLUCZYK” (przebieg i godzina) dla portiera pojawia się dopiero po jego zapisaniu |
+| 23 | Stare powiadomienia zasłaniają nowe | Pracownik usuwa powiadomienia pojedynczo albo wszystkie (RLS: tylko własne) |
 | 16 | Rezerwacja na jutro założona dziś wieczorem | Dozwolona: rezerwować można o każdej porze, termin musi mieścić się w pn–pt 8–18. Odbiór najwcześniej 15 min przed startem (RPC), więc nie da się wejść w cudzy przedział |
 | 17 | Spór „kto anulował / przedłużył?” | Historia zmian rezerwacji w bazie (trigger): kto, kiedy, co; wygaśnięcie jako „System” |
 | 18 | Wszystkie auta zajęte w wybranym terminie | Lista oczekujących: powiadomienie w aplikacji, gdy auto się zwolni (anulowanie, no-show, wcześniejszy zwrot); kolejka: auto czeka 10 min na pierwszą zapisaną osobę, potem przechodzi na następną (pozostali widzą to auto jako „Czeka na osobę z listy do HH:MM”) (spóźniony na koniec kolejki); rezerwacja jednym dotknięciem. Anulowanie i wcześniejszy zwrot dodatkowo powiadamiają wszystkich pozostałych — także tych, którzy nie zapisali się na listę |
@@ -92,8 +95,8 @@ SQL: `supabase/migrations/` (odtwarza bazę od zera, migracje idempotentne).
 | `trip_logs` | `reservation_id`, `user_id`, `vehicle_id`, `odometer_start_km`, `odometer_end_km`, `distance_km` (wyliczany) |
 | `allowed_email_domains` | dozwolona domena (z `ALLOWED_EMAIL_DOMAIN`) |
 | `reservation_events` | historia zmian: `reservation_id`, `action`, `actor_id`, `actor_role`, `details` (stare/nowe wartości) |
-| `waitlist` | `user_id`, `vehicle_id` (opcjonalnie), termin, `status` (`waiting`/`booked`/`cancelled`/`expired`) |
-| `notifications` | `user_id`, `title`, `body`, `read_at` |
+| `waitlist` | `user_id`, `vehicle_id` (opcjonalnie), termin, `status` (`waiting`/`booked`/`cancelled`/`expired`), `queued_at` (kolejność), `offered_vehicle_id` + `offer_expires_at` (oferta na 10 min) |
+| `notifications` | `user_id`, `kind`, `title`, `body`, `vehicle_id`, `reservation_id`, `read_at` |
 
 Kluczowe ograniczenia:
 
@@ -107,11 +110,15 @@ Kluczowe ograniczenia:
 - Serwis: `maintenance_cancels_trips()` (trigger BEFORE INSERT/UPDATE) anuluje kolidujące wyjazdy `booked`, a przy wyjeździe `in_progress` odrzuca serwis.
 - Zmiana terminu: `reschedule_reservation()` tylko dla właściciela lub admina i tylko przed odbiorem; kolizje i godziny pilnują te same reguły co przy rezerwacji.
 - Historia i lista oczekujących: triggery zapisują każdą zmianę rezerwacji i powiadamiają czekających, gdy auto się zwolni.
+- Kolejka: `enforce_waitlist_hold()` (trigger na `reservations`) nie pozwala nikomu poza osobą z ofertą zarezerwować auta przez 10 min; `waitlist_holds()` pokazuje innym takie auto jako zajęte, bez danych osoby.
+- Spóźniony zwrot: `prepare_pickup()` przed odbiorem przenosi rezerwację na inne wolne auto albo blokuje odbiór; `pickup_vehicle()` odrzuca auto, które jest jeszcze w trasie.
+- Ogłoszenie „Zwolniło się auto”: trigger przy anulowaniu i wcześniejszym zwrocie, wszystkim poza autorem zmiany.
+- Powiadomienia: RLS na odczyt i usuwanie tylko własnych; publikacja Supabase Realtime.
 - Konta spoza domeny (także istniejące po zmianie domeny) są blokowane w Supabase Auth.
 
 ## 6. Zakres MVP
 
-**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → dotknięcie wolnego auta = rezerwacja, z „Cofnij”; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie (przy zwrocie „Zwrot kluczyków”: ekran dla portiera dopiero po wpisaniu licznika), wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina (zwalnianie auta kliknięciem w harmonogram, nadawanie ról), historia zmian rezerwacji, lista oczekujących z powiadomieniem w aplikacji na żywo, raport per pracownik (km, cele, auta) + CSV dla Excela, zmiana terminu przed odbiorem, pasek wolnych godzin w formularzu, migracje, testy CI.
+**Budujemy:** logowanie Google (domena), rezerwacja <30 s o dowolnej porze na termin 8–18 (cel → dzień → godziny → dotknięcie wolnego auta = rezerwacja, z „Cofnij”; także kilkudniowa), prosty ekran pracownika w stylu aplikacji mobilnej, przepustka dla portiera w telefonie (przy zwrocie „Zwrot kluczyków”: ekran dla portiera dopiero po wpisaniu licznika), wydanie/zwrot z walidacją licznika, automatyczne wygasanie no-show, panel admina (zwalnianie auta kliknięciem w harmonogram, nadawanie ról), historia zmian rezerwacji, lista oczekujących jako kolejka (10 min dla pierwszej osoby) z powiadomieniem w aplikacji na żywo, ogłoszenie „Zwolniło się auto” przy anulowaniu i wcześniejszym zwrocie, usuwanie powiadomień, spóźniony zwrot: inne wolne auto albo blokada odbioru, raport per pracownik (km, cele, auta) + CSV dla Excela, zmiana terminu przed odbiorem, pasek wolnych godzin w formularzu, migracje, testy CI.
 
 **Nie budujemy:** powiadomienia e-mail/push (tylko w aplikacji), GPS/OBD, paliwo/faktury/ubezpieczenia, Calendar/Slack, app natywna, akceptacja przełożonego, konto/rola dla portiera (wystarcza ekran w telefonie pracownika), skrytka na kluczyki.
 
