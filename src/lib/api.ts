@@ -34,7 +34,7 @@ function toMessage(error: PostgrestError): string {
         : error.message;
     case "23514":
       // Reguły z triggerów i RPC (godziny, serwis, lista oczekujących) — komunikat po polsku z bazy.
-      for (const prefix of ["trip_hours:", "maintenance:", "waitlist_hold:", "waitlist:", "late_return:"]) {
+      for (const prefix of ["trip_hours:", "maintenance:", "waitlist_hold:", "waitlist:", "late_return:", "one_car:"]) {
         if (error.message.startsWith(prefix)) {
           return error.message.slice(prefix.length).trim();
         }
@@ -244,8 +244,11 @@ export async function fetchActiveReservation(
     .select(RESERVATION_WITH_META)
     .eq("user_id", userId)
     .eq("type", "trip")
-    .in("status", ["booked", "in_progress"])
-    .gt("effective_end", since)
+    // Wyjazd w trasie zostaje aktywny do zwrotu, także po planowanym końcu — inaczej
+    // spóźniony kierowca nie miałby przycisku „Zwrot kluczyków”.
+    .or(`status.eq.in_progress,and(status.eq.booked,effective_end.gt."${since}")`)
+    // W trasie przed zaplanowanymi ("in_progress" > "booked"): najpierw zwrot, potem kolejny odbiór.
+    .order("status", { ascending: false })
     .order("planned_start", { ascending: true })
     .limit(1)
     .maybeSingle();
@@ -255,6 +258,8 @@ export async function fetchActiveReservation(
 
 export type BusySlot = {
   id: string;
+  /** Czyja rezerwacja (blokada z listy oczekujących nie zdradza osoby). */
+  user_id?: string;
   vehicle_id: string;
   /** hold — auto czeka na osobę z listy oczekujących (0020), do `held_until`. */
   type: "trip" | "maintenance" | "hold";
@@ -281,7 +286,7 @@ export async function fetchBusySlots(fromIso: string, toIso: string): Promise<Bu
   const [res, holds] = await Promise.all([
     getSupabaseBrowserClient()
       .from("reservations")
-      .select("id, vehicle_id, type, planned_start, effective_end")
+      .select("id, user_id, vehicle_id, type, planned_start, effective_end")
       .in("status", ["booked", "in_progress"])
       .lt("planned_start", toIso)
       .gt("effective_end", fromIso)

@@ -261,6 +261,19 @@ function ReserveForm({
     );
   }, [vehicles, others, range]);
 
+  // Jedna osoba = jedno auto naraz (regułę wymusza baza, 0027): mój inny wyjazd w tym czasie.
+  const ownTrip = useMemo(
+    () =>
+      (others ?? []).find(
+        (b) =>
+          b.type === "trip" &&
+          b.user_id === userId &&
+          new Date(b.planned_start) < range.end &&
+          new Date(b.effective_end) > range.start,
+      ) ?? null,
+    [others, userId, range],
+  );
+
   // Wybrane auto przestało być wolne → podpowiedz pierwsze wolne.
   const chosen =
     vehicleId && availability.get(vehicleId) === null
@@ -288,6 +301,7 @@ function ReserveForm({
       purposeRef.current?.focus();
       return;
     }
+    if (ownTrip) return; // powód jest już na ekranie
     const chosen = availability.get(carId) === null ? carId : null;
     if (!chosen) {
       setError("W tym terminie nie ma wolnego auta. Zmień godziny albo zapisz się na listę oczekujących.");
@@ -357,7 +371,7 @@ function ReserveForm({
   }
 
   // Wszystkie auta zajęte w wybranym terminie → zamiast rezerwacji lista oczekujących.
-  const noCarFree = busy !== null && chosen === null && validWindow;
+  const noCarFree = busy !== null && chosen === null && validWindow && !ownTrip;
   const unchanged =
     Boolean(editing) &&
     chosen === editing?.vehicle_id &&
@@ -551,24 +565,32 @@ function ReserveForm({
       </Section>
 
       <Section title={editing ? "Dotknij auto, żeby przenieść rezerwację" : "Dotknij wolne auto, żeby zarezerwować"}>
+        {ownTrip ? (
+          <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+            Masz już auto w tym czasie: {vehicles.find((v) => v.id === ownTrip.vehicle_id)?.name ?? "inne auto"},{" "}
+            {dayLabel(new Date(ownTrip.planned_start), now)} {formatTime(ownTrip.planned_start)}–
+            {formatTime(ownTrip.effective_end)}. Wybierz inną godzinę albo zmień tamtą rezerwację.
+          </p>
+        ) : null}
         <ul className="space-y-2">
           {vehicles.map((v) => {
             const conflict = availability.get(v.id);
             const free = busy !== null && conflict === null;
+            const bookable = free && !ownTrip;
             const current = unchanged && editing?.vehicle_id === v.id;
             const pending = pendingId === v.id;
             return (
               <li key={v.id}>
                 <button
                   type="button"
-                  disabled={!free || submitting || current}
+                  disabled={!bookable || submitting || current}
                   onClick={() => void submit(v.id)}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-2xl border-2 p-2.5 text-left transition-colors",
-                    free && !current
+                    bookable && !current
                       ? "border-emerald-600 bg-white hover:bg-emerald-50 active:bg-emerald-100"
                       : "border-transparent bg-zinc-50",
-                    !free && "cursor-not-allowed opacity-55",
+                    !bookable && "cursor-not-allowed opacity-55",
                   )}
                 >
                   <span className="relative h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
@@ -593,11 +615,13 @@ function ReserveForm({
                       <span className="text-zinc-400">Sprawdzam…</span>
                     ) : current ? (
                       <span className="text-zinc-500">Twoje auto</span>
-                    ) : free ? (
+                    ) : bookable ? (
                       <span className="flex items-center gap-0.5 rounded-xl bg-emerald-600 py-2.5 pl-3 pr-2 text-white">
                         {pending ? "Zapisuję…" : editing ? "Przenieś" : "Zarezerwuj"}
                         <ChevronRight className="size-4" />
                       </span>
+                    ) : free ? (
+                      <span className="text-zinc-500">Wolne</span>
                     ) : conflict?.type === "maintenance" ? (
                       <span className="text-rose-700">Serwis</span>
                     ) : conflict?.type === "hold" ? (
