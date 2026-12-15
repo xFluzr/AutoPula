@@ -31,6 +31,8 @@ function PickupForm({
   );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  /** Przebieg wyższy niż ostatni, o który już zapytaliśmy — drugie naciśnięcie go zapisuje. */
+  const [confirmedKm, setConfirmedKm] = useState<number | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -39,8 +41,13 @@ function PickupForm({
       setError("Wpisz przebieg z licznika (same cyfry).");
       return;
     }
-    if (knownKm != null && value !== knownKm) {
-      setError(`Musi się zgadzać z ostatnim: ${formatKm(knownKm)}.`);
+    if (knownKm != null && value < knownKm) {
+      setError(`Nie może być mniej niż ostatnio (${formatKm(knownKm)}).`);
+      return;
+    }
+    // Więcej niż ostatnio jest możliwe (ktoś nie zapisał jazdy), ale częściej to literówka.
+    if (knownKm != null && value > knownKm && confirmedKm !== value) {
+      setConfirmedKm(value);
       return;
     }
     setLoading(true);
@@ -78,6 +85,7 @@ function PickupForm({
           onChange={(e) => {
             setOdometer(e.target.value.replace(/[^\d]/g, ""));
             setError(null);
+            setConfirmedKm(null);
           }}
           onFocus={(e) => scrollInputIntoView(e.currentTarget)}
           className="h-16 rounded-xl text-center text-3xl font-semibold tabular-nums"
@@ -88,9 +96,14 @@ function PickupForm({
             {error}
           </p>
         ) : null}
+        {knownKm != null && confirmedKm != null ? (
+          <p role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-base text-amber-900">
+            To o {formatKm(confirmedKm - knownKm)} więcej niż ostatnio. Sprawdź licznik i potwierdź.
+          </p>
+        ) : null}
       </div>
       <Button type="submit" size="touch" className="w-full" disabled={loading}>
-        {loading ? "Zapisuję…" : "Potwierdź odbiór"}
+        {loading ? "Zapisuję…" : confirmedKm != null ? "Licznik się zgadza — odbierz" : "Potwierdź odbiór"}
       </Button>
     </form>
   );

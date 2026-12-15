@@ -99,7 +99,7 @@ npm test            # reguły bazy na prawdziwym Postgresie (PGlite), bez Docker
 npm run lint && npx tsc --noEmit && npm run build
 ```
 
-Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot (z powiadomieniem dla wszystkich), uprawnienia, domena, no-show, serwis, historia, lista oczekujących i kolejka 10 min, zmiana terminu, anulowanie z powiadomieniem, spóźniony zwrot, usuwanie powiadomień. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
+Testy uruchamiają wszystkie migracje od zera i sprawdzają reguły w SQL jako konkretni użytkownicy (z RLS): nakładanie się, licznik, wcześniejszy zwrot (z powiadomieniem dla wszystkich), uprawnienia, domena, no-show, serwis, historia, lista oczekujących i kolejka 10 min, zmiana terminu, anulowanie z powiadomieniem, spóźniony zwrot, usuwanie powiadomień, jedno auto na osobę. GitHub Actions (`Web CI`) uruchamia lint, typy, testy i build przy każdym pushu.
 
 ## Wdrożenie
 
@@ -132,6 +132,7 @@ Jednorazowo:
 ## Najważniejsze decyzje techniczne
 
 - **Reguły w bazie, nie w formularzu:** brak nakładania się (`EXCLUDE` na przedziale `[planned_start, effective_end)`), licznik nie cofa się, godziny pn–pt 8–18, no-show wygasa po 30 min, serwis anuluje kolidujące wyjazdy. Dwie osoby w tej samej sekundzie: wygrywa pierwsza, druga dostaje czytelny komunikat.
+- **Jedna osoba, jedno auto naraz:** druga rezerwacja tej samej osoby w tym samym czasie jest odrzucana w bazie, także przy zmianie terminu, przedłużeniu i zapisie na listę oczekujących (0027). Trigger z blokadą wiersza osoby zamiast drugiego `EXCLUDE`, bo constraint sprawdzałby też istniejące dane i jedna stara podwójna rezerwacja zatrzymałaby wdrożenie.
 - **Wcześniejszy zwrot zwalnia auto od razu:** `effective_end = COALESCE(actual_end, planned_end)`. Pierwsza osoba z listy oczekujących dostaje ofertę, a jeśli nikt nie czeka, wszyscy poza oddającym dostają „Zwolniło się auto” z wolnym terminem do planowanego końca (0022; bez powiadomienia, gdy zostało ≤ 15 min). Auto czekające 10 min na osobę z listy jest dla innych widoczne jako „Czeka na osobę z listy do HH:MM” (`waitlist_holds()`, 0023), a nie jako wolne.
 - **Bez osobnego backendu:** Supabase (RLS + funkcje RPC `SECURITY DEFINER`) zamiast własnego API. Mniej elementów, darmowy plan, uprawnienia w jednym miejscu.
 - **Uprawnienia w RLS i RPC:** każdy widzi zajętość wszystkich aut, ale liczniki i przebiegi tylko swoje; odbiór, zwrot, anulowanie, zmiana terminu i role tylko przez funkcje, które sprawdzają właściciela lub admina.
@@ -142,6 +143,8 @@ Jednorazowo:
 - **Spóźniony zwrot nie blokuje następnej osoby:** „Odbierz” najpierw woła `prepare_pickup()`. Auto jeszcze w trasie po terminie → rezerwacja sama przechodzi na inne wolne auto („weź Corollę”), a bez wolnego odbiór jest zablokowany, spóźniony i admin dostają powiadomienie, a czekający — „Auto wróciło” po zwrocie. `pickup_vehicle()` też odrzuca odbiór auta w trasie (0021).
 - **Anulowanie i wcześniejszy zwrot widzą wszyscy:** gdy ktoś anuluje zaplanowany wyjazd albo odda auto przed czasem (0022), każdy poza nim dostaje powiadomienie z autem i terminem (0019). Pomijamy osoby z listy oczekujących (mają już własne), „Cofnij” zaraz po rezerwacji, miniony termin, anulowanie przez serwis (auto dalej zajęte) i auto przejęte przez kolejkę.
 - **Powiadomienia na żywo:** Supabase Realtime na tabeli `notifications` (RLS: każdy dostaje tylko swoje); odpytywanie co 30 s zostaje jako zapas.
+- **Raport liczy godziny pracy:** wyjazd kilkudniowy to tylko godziny pn–pt 8–18, bez nocy i weekendu, bo tak samo liczona jest pojemność auta (`work_hours()`, 0025). Wcześniej wyjazd pn–pt dawał 212% wykorzystania.
+- **Licznik przy odbiorze:** niższy niż ostatni jest odrzucany, wyższy trzeba potwierdzić drugi raz. Ktoś mógł nie zapisać jazdy, ale częściej to literówka.
 - **Testy na prawdziwym Postgresie w procesie (PGlite):** te same migracje co produkcja, szybkie w CI, bez Dockera.
 - **Wdrożenie tylko z GitHuba:** migracje i build w jednym workflow, sekrety w jednym miejscu.
 
@@ -159,6 +162,7 @@ Jednorazowo:
 | Lista oczekujących: powiadomienie dla wszystkich czekających naraz | Kolejka: auto czeka 10 min na pierwszą osobę, potem przechodzi dalej | Przy dwóch osobach na ten sam termin wygrywał szybszy telefon, a nie ten, kto zapisał się wcześniej |
 | Powiadomienie o zwolnionym aucie tylko dla listy oczekujących | Anulowanie i wcześniejszy zwrot ogłaszane wszystkim | Kto się nie zapisał, nie wiedział, że auto stoi wolne |
 | Spóźnienie: ostrzeżenie dla następnej osoby i admina | Przy odbiorze: automatycznie inne wolne auto, a bez niego blokada + powiadomienie dla spóźnionego i admina | Ostrzeżenie samo nie daje auta; następna osoba ma od razu dostać inne, bez wybierania |
+| Jedna osoba mogła zarezerwować kilka aut na tę samą godzinę | Jedno auto na osobę w danym czasie | Jedna osoba mogła zablokować całą flotę „na wszelki wypadek” |
 
 Doszła też zmiana terminu przez pracownika: przy „anuluj i zarezerwuj od nowa” auto mógł w międzyczasie zająć ktoś inny.
 
@@ -169,7 +173,7 @@ Doszła też zmiana terminu przez pracownika: przy „anuluj i zarezerwuj od now
 - Oferta z kolejki przechodzi na następną osobę przy najbliższym odświeżeniu u kogokolwiek z otwartą aplikacją (do 30 s po upływie 10 min); gdy nikt nie ma jej otwartej, następna osoba dowie się później. Blokada auta wygasa jednak punktualnie.
 - Gdy nikt z kolejki nie weźmie auta, pozostali nie dostają ogłoszenia „Zwolniło się auto” — widzą je jako wolne na pulpicie.
 - Wygasanie no-show bez crona: przy odczycie i przy nowej rezerwacji.
-- Raport liczy dni robocze pn–pt bez świąt; przejazd wlicza się do okresu zwrotu.
+- Raport liczy godziny pn–pt 8–18 bez świąt (0025); cały przejazd wlicza się do okresu zwrotu.
 - Przepustka to kontrola wzrokowa, nie zastępuje skrytki na kluczyki.
 - Testy automatyczne obejmują reguły w bazie; interfejs sprawdzany ręcznie, bez testów end-to-end.
 

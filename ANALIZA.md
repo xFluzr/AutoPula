@@ -60,13 +60,13 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | # | Sytuacja | Zachowanie |
 |---|----------|------------|
 | 1 | Wcześniejszy zwrot | `actual_end` skraca blokadę, slot wolny od razu; pierwsza osoba z listy oczekujących dostaje ofertę, a gdy nikt nie czeka — wszyscy dostają powiadomienie „Zwolniło się auto” na resztę terminu |
-| 2 | Spóźnienie, ktoś czeka | Przy „Odbierz” system sprawdza, czy auto wróciło. Jeśli nie, sam przenosi rezerwację na inne wolne auto (pracownik nie wybiera); gdy wolnego nie ma, blokuje odbiór z informacją, kto i do kiedy miał auto, i powiadamia spóźnionego oraz admina. Po zwrocie czekający dostaje „Auto wróciło”. Spóźnione auto nie jest oferowane jako wolne przez najbliższe 2 h. Zwrot zawsze się zapisuje |
+| 2 | Spóźnienie, ktoś czeka | Przy „Odbierz” system sprawdza, czy auto wróciło. Jeśli nie, sam przenosi rezerwację na inne wolne auto (pracownik nie wybiera); gdy wolnego nie ma, blokuje odbiór z informacją, kto i do kiedy miał auto, i powiadamia spóźnionego oraz admina. Po zwrocie czekający dostaje „Auto wróciło”. Spóźnione auto nie jest oferowane jako wolne przez najbliższe 2 h. Zwrot zawsze się zapisuje, a karta z przyciskiem „Zwrot kluczyków” zostaje na ekranie aż do zwrotu |
 | 3 | Spóźnienie, auto wolne | Przedłużenie jednym kliknięciem |
 | 4 | Rezerwacja w tej samej sekundzie | Wygrywa pierwsza; druga odrzucona przez `EXCLUDE USING gist` |
-| 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg okresu zakończenia |
+| 5 | Rezerwacja kilkudniowa | Ciągła blokada `timestamptz`, raport wg okresu zakończenia, godziny tylko pn–pt 8–18 (bez nocy i weekendu) |
 | 6 | Auto w serwisie | Wpis `maintenance`; zaplanowane wyjazdy w tym czasie anulowane automatycznie (trigger) z powodem i terminem serwisu; auto w trasie blokuje zapis serwisu |
 | 7 | Admin anuluje cudzą | Status `cancelled`, kto/kiedy/dlaczego |
-| 8 | Licznik cofnięty | Odrzucone w bazie; formularz podpowiada ostatni stan |
+| 8 | Licznik cofnięty | Odrzucone w bazie; formularz podpowiada ostatni stan, a wyższy przy odbiorze prosi o potwierdzenie |
 | 9 | No-show | Bez odbioru 30 min po starcie rezerwacja wygasa (`expired`), auto wraca do puli; odbiór i przedłużenie po czasie odrzucone w bazie |
 | 10 | Konto spoza domeny | Odrzucone wg `ALLOWED_EMAIL_DOMAIN` |
 | 11 | Odczyt cudzych przebiegów | Tylko własne `trip_logs` (+ admin) |
@@ -82,6 +82,7 @@ Pojemność 2 aut: 100 h/tydzień. Popyt: 78 h 25 m (78,4%). Bez przesuwania god
 | 19 | Odejście / zastępstwo administratora | Admin nadaje rolę innym w aplikacji; sobie roli nie odbierze, więc zawsze zostaje co najmniej jeden admin; konta demo nie mogą być adminem |
 | 20 | Zmiana domeny firmy / zwolniony pracownik z innej domeny | Baza blokuje logowanie i odświeżanie sesji kontom spoza domeny i odbiera im uprawnienia admina; dane zostają, blokada znika, gdy domena wróci |
 | 21 | Zmiana planów: wyjazd przesunięty na inną godzinę | Pracownik sam zmienia termin (lub auto) przed odbiorem, jeśli jest wolne — bez anulowania i ryzyka utraty auta; pasek wolnych godzin podpowiada termin; zwolniony stary termin powiadamia listę oczekujących |
+| 24 | Ta sama osoba rezerwuje drugie auto na tę samą godzinę | Odrzucone w bazie z informacją o istniejącej rezerwacji; dotyczy też zmiany terminu, przedłużenia i listy oczekujących. Terminy stykające się są dozwolone, serwis nie podlega regule |
 
 ## 5. Model danych
 
@@ -103,6 +104,7 @@ Kluczowe ograniczenia:
 - `EXCLUDE USING gist` na `[planned_start, effective_end)` dla aktywnych rezerwacji tego samego auta. Wcześniejszy zwrot skraca `effective_end`, więc zwalnia auto od razu.
 - Trigger: `odometer_start_km` ≥ `vehicles.current_odometer_km`, `odometer_end_km` ≥ `odometer_start_km`, licznika auta nie da się cofnąć.
 - Trigger: wyjazd tylko pn–pt 8:00–18:00 (Europe/Warsaw).
+- Trigger: jedna osoba ma najwyżej jedno auto w danym czasie (`enforce_one_car_per_person()`).
 - Trigger na `auth.users`: konto spoza dozwolonej domeny nie powstaje.
 - RLS: zajętość aut widzą wszyscy, liczniki i przebiegi tylko własne, admin wszystko.
 - CHECK: role, statusy (`booked`, `in_progress`, `completed`, `cancelled`, `expired`), `planned_end > planned_start`.
