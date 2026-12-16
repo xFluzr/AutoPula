@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CompaniesTab } from "@/components/admin/companies-tab";
 import { FleetServiceTab } from "@/components/admin/fleet-service-tab";
 import { FleetReportTab } from "@/components/admin/fleet-report-tab";
 import { ReservationsTab } from "@/components/admin/reservations-tab";
@@ -51,10 +52,11 @@ export default function AdminPage() {
       />
 
       <Tabs defaultValue="report">
-        <TabsList className="grid h-auto w-full grid-cols-4 sm:inline-flex sm:w-auto">
+        <TabsList className="h-auto w-full justify-start overflow-x-auto sm:w-auto">
           <TabsTrigger value="report" className="py-2">Raport</TabsTrigger>
           <TabsTrigger value="reservations" className="py-2">Rezerwacje</TabsTrigger>
           <TabsTrigger value="fleet" className="py-2">Flota</TabsTrigger>
+          <TabsTrigger value="companies" className="py-2">Firmy</TabsTrigger>
           <TabsTrigger value="users" className="py-2">Użytkownicy</TabsTrigger>
         </TabsList>
         <TabsContent value="fleet" className="mt-4">
@@ -71,6 +73,9 @@ export default function AdminPage() {
         </TabsContent>
         <TabsContent value="report" className="mt-4">
           <FleetReportTab />
+        </TabsContent>
+        <TabsContent value="companies" className="mt-4">
+          <CompaniesTab onChanged={reload} />
         </TabsContent>
         <TabsContent value="users" className="mt-4">
           <UsersTab viewerId={user.id} />

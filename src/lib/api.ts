@@ -3,6 +3,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { VEHICLE_PHOTO_BUCKET, preparePhoto } from "@/lib/vehicle-images";
 import type {
   Company,
+  CompanyDetails,
   ReportKpis,
   ReportPeriodInfo,
   ReportUserSummary,
@@ -45,6 +46,7 @@ function toMessage(error: PostgrestError): string {
       if (error.message.includes("odometer")) {
         return "Stan licznika nie może być niższy niż poprzedni.";
       }
+      if (error.message.includes("tax_id")) return "NIP musi mieć 10 cyfr.";
       if (error.message.includes("planned_end")) {
         return "Koniec musi być późniejszy niż początek.";
       }
@@ -162,6 +164,73 @@ export async function createCompany(
     .select("id, name")
     .single();
   return error ? fail(error) : { ok: true, company: data };
+}
+
+/** Usuwa firmę; jej auta i pracownicy zostają bez firmy (0030). */
+export async function deleteCompany(id: string): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient().from("companies").delete().eq("id", id).select("id").single();
+  return error ? fail(error) : { ok: true };
+}
+
+/** Marka i dane firm (RLS: tylko admin). */
+export async function fetchCompanyDetails(): Promise<CompanyDetails[]> {
+  const { data, error } = await getSupabaseBrowserClient().from("company_details").select("*");
+  return unwrap(data, error);
+}
+
+export async function saveCompanyDetails(details: CompanyDetails): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient().from("company_details").upsert(details);
+  return error ? fail(error) : { ok: true };
+}
+
+export async function setUserCompany(userId: string, companyId: string | null): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient().rpc("set_user_company", {
+    p_user_id: userId,
+    p_company_id: companyId,
+  });
+  return error ? fail(error) : { ok: true };
+}
+
+/** Auta wycofane z floty (mają historię, więc nie znikają z bazy). */
+export async function fetchRetiredVehicles(): Promise<Vehicle[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("vehicles")
+    .select(VEHICLE_COLUMNS)
+    .eq("is_active", false)
+    .order("name");
+  return unwrap(data, error).map((v) => ({ ...v, current_odometer_km: null }));
+}
+
+/** Usuwa auto bez historii, a auto z przejazdami wycofuje i anuluje jego rezerwacje. */
+export async function removeVehicle(
+  vehicle: Pick<Vehicle, "id" | "photo_path">,
+): Promise<{ ok: true; retired: boolean } | { ok: false; error: string }> {
+  const supabase = getSupabaseBrowserClient();
+  const { data, error } = await supabase.rpc("remove_vehicle", { p_vehicle_id: vehicle.id });
+  if (error) return fail(error);
+  const retired = data === "retired";
+  if (!retired && vehicle.photo_path) {
+    await supabase.storage.from(VEHICLE_PHOTO_BUCKET).remove([vehicle.photo_path]);
+  }
+  return { ok: true, retired };
+}
+
+export async function restoreVehicle(id: string): Promise<Result> {
+  const { error } = await getSupabaseBrowserClient()
+    .from("vehicles")
+    .update({ is_active: true, out_of_fleet_since: null })
+    .eq("id", id)
+    .select("id")
+    .single();
+  return error ? fail(error) : { ok: true };
+}
+
+export async function removeVehiclePhoto(vehicleId: string, path: string): Promise<Result> {
+  const supabase = getSupabaseBrowserClient();
+  const { error } = await supabase.from("vehicles").update({ photo_path: null }).eq("id", vehicleId);
+  if (error) return fail(error);
+  await supabase.storage.from(VEHICLE_PHOTO_BUCKET).remove([path]);
+  return { ok: true };
 }
 
 /**
@@ -374,6 +443,7 @@ export type ReportTrip = {
   id: string;
   user_id: string;
   user_name: string;
+  user_company_id: string | null;
   vehicle_name: string;
   plate_number: string;
   purpose: string;
@@ -424,6 +494,7 @@ export async function fetchReportTrips(
         id: r.id,
         user_id: r.user_id,
         user_name: r.user?.full_name ?? "—",
+        user_company_id: r.user?.company_id ?? null,
         vehicle_name: r.vehicle?.name ?? "—",
         plate_number: r.vehicle?.plate_number ?? "",
         purpose: r.purpose,

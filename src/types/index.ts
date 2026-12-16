@@ -89,11 +89,24 @@ export interface Profile {
   /** Ostatnia zmiana roli (set_user_role) — kiedy i przez kogo. */
   role_changed_at: string | null;
   role_changed_by: string | null;
+  /** Firma pracownika (0030); null = nieprzypisany. */
+  company_id: string | null;
 }
 
 export interface Company {
   id: string;
   name: string;
+}
+
+/** Marka i dane firmy — tylko dla admina (RLS, 0030). */
+export interface CompanyDetails {
+  company_id: string;
+  brand: string;
+  tax_id: string;
+  address: string;
+  email: string;
+  phone: string;
+  notes: string;
 }
 
 export interface Vehicle {
@@ -169,6 +182,10 @@ export interface ReportKpis {
 export interface ReportVehicleSummary {
   vehicle_id: string;
   vehicle_name: string;
+  company_id: string | null;
+  company_name: string | null;
+  /** Godziny pracy w okresie, gdy auto było we flocie. */
+  capacity_hours: number;
   distance_km: number;
   trips: number;
   reserved_hours: number;

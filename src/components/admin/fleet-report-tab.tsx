@@ -5,7 +5,8 @@ import { ChevronDown, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchFleetReport, fetchReportTrips, type ReportTrip } from "@/lib/api";
+import { fetchCompanies, fetchFleetReport, fetchReportTrips, type ReportTrip } from "@/lib/api";
+import { toCsv } from "@/lib/csv";
 import { formatKm } from "@/lib/format";
 import {
   REPORT_PERIODS,
@@ -16,14 +17,11 @@ import {
   type ReportPeriod,
 } from "@/lib/report-period";
 import { cn } from "@/lib/utils";
-import type { ReportKpis, ReportPeriodInfo, ReportVehicleSummary } from "@/types";
+import type { Company, ReportKpis, ReportPeriodInfo, ReportVehicleSummary } from "@/types";
 
-/** CSV pod polskiego Excela: średnik jako separator i BOM, żeby ogonki się nie rozsypały. */
+/** BOM: bez niego Excel psuje polskie znaki. */
 function downloadCsv(filename: string, rows: (string | number)[][]) {
-  const csv = rows
-    .map((r) => r.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(";"))
-    .join("\r\n");
-  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob(["﻿" + toCsv(rows)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -40,6 +38,7 @@ const timeFmt = (iso: string) =>
 type UserReport = {
   user_id: string;
   name: string;
+  companyId: string | null;
   km: number;
   trips: ReportTrip[];
   cars: { name: string; km: number }[];
@@ -163,6 +162,15 @@ export function FleetReportTab() {
   const [trips, setTrips] = useState<ReportTrip[]>([]);
   const [noShows, setNoShows] = useState<Record<string, number>>({});
   const [userFilter, setUserFilter] = useState("all");
+  /** "all", id firmy albo "none" (bez firmy). */
+  const [companyFilter, setCompanyFilter] = useState("all");
+  const [companies, setCompanies] = useState<Company[]>([]);
+
+  useEffect(() => {
+    fetchCompanies()
+      .then(setCompanies)
+      .catch((e: unknown) => toast.error(e instanceof Error ? e.message : "Nie udało się wczytać firm."));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -203,6 +211,7 @@ export function FleetReportTab() {
       const u = map.get(t.user_id) ?? {
         user_id: t.user_id,
         name: t.user_name,
+        companyId: t.user_company_id,
         km: 0,
         trips: [],
         cars: [],
@@ -218,19 +227,45 @@ export function FleetReportTab() {
     return [...map.values()].sort((a, b) => b.km - a.km);
   }, [trips, noShows]);
 
-  const visible = userFilter === "all" ? users : users.filter((u) => u.user_id === userFilter);
+  const inCompany = (id: string | null) => companyFilter === "all" || (id ?? "none") === companyFilter;
+  const companyUsers = users.filter((u) => inCompany(u.companyId));
+  const visible = userFilter === "all" ? companyUsers : companyUsers.filter((u) => u.user_id === userFilter);
+  const visibleCars = byVehicle.filter((v) => inCompany(v.company_id));
+  const companyName = (id: string | null) => companies.find((c) => c.id === id)?.name ?? "Bez firmy";
+
+  // Zużycie według firmy, do której przypisane jest auto (kto nim jechał, nie ma znaczenia).
+  const byCompany = useMemo(() => {
+    const map = new Map<string, { name: string; cars: number; km: number; trips: number; hours: number; capacity: number }>();
+    for (const v of byVehicle) {
+      const key = v.company_id ?? "none";
+      const c = map.get(key) ?? {
+        name: v.company_name ?? "Bez firmy", cars: 0, km: 0, trips: 0, hours: 0, capacity: 0,
+      };
+      c.cars += 1;
+      c.km += v.distance_km;
+      c.trips += v.trips;
+      c.hours += v.actual_hours;
+      c.capacity += v.capacity_hours;
+      map.set(key, c);
+    }
+    return [...map.entries()]
+      .map(([id, c]) => ({ id, ...c, pct: c.capacity > 0 ? (c.hours / c.capacity) * 100 : 0 }))
+      .sort((a, b) => b.km - a.km);
+  }, [byVehicle]);
+  const visibleCompanies = byCompany.filter((c) => companyFilter === "all" || c.id === companyFilter);
   const totalNoShows = Object.values(noShows).reduce((a, b) => a + b, 0);
 
   function exportCsv() {
     const rows: (string | number)[][] = [
       [`Raport floty — ${label}`],
       [],
-      ["Pracownik", "Data", "Wydanie", "Zwrot", "Auto", "Rejestracja", "Cel", "Licznik start", "Licznik koniec", "Km"],
+      ["Pracownik", "Firma pracownika", "Data", "Wydanie", "Zwrot", "Auto", "Rejestracja", "Cel", "Licznik start", "Licznik koniec", "Km"],
     ];
     for (const u of visible) {
       for (const t of u.trips) {
         rows.push([
           u.name,
+          companyName(u.companyId),
           new Date(t.actual_start).toLocaleDateString("pl-PL"),
           timeFmt(t.actual_start),
           timeFmt(t.actual_end),
@@ -242,15 +277,22 @@ export function FleetReportTab() {
           t.distance_km,
         ]);
       }
-      rows.push([`${u.name} — razem`, "", "", "", "", "", "", "", "", u.km]);
+      rows.push([`${u.name} — razem`, "", "", "", "", "", "", "", "", "", u.km]);
       rows.push([]);
     }
-    rows.push(["Podsumowanie per auto"]);
-    rows.push(["Auto", "Km", "Wyjazdy", "Godziny zarezerwowane", "Godziny faktyczne", "Wykorzystanie %"]);
-    for (const v of byVehicle) {
-      rows.push([v.vehicle_name, v.distance_km, v.trips, v.reserved_hours, v.actual_hours, v.utilization_pct]);
+    rows.push(["Zużycie per firma (według auta)"]);
+    rows.push(["Firma", "Auta", "Km", "Wyjazdy", "Godziny faktyczne", "Wykorzystanie %"]);
+    for (const c of visibleCompanies) {
+      rows.push([c.name, c.cars, c.km, c.trips, Number(c.hours.toFixed(1)), Number(c.pct.toFixed(1))]);
     }
     rows.push([]);
+    rows.push(["Podsumowanie per auto"]);
+    rows.push(["Auto", "Firma", "Km", "Wyjazdy", "Godziny zarezerwowane", "Godziny faktyczne", "Wykorzystanie %"]);
+    for (const v of visibleCars) {
+      rows.push([v.vehicle_name, v.company_name ?? "Bez firmy", v.distance_km, v.trips, v.reserved_hours, v.actual_hours, v.utilization_pct]);
+    }
+    rows.push([]);
+    rows.push(["Cała flota"]);
     rows.push(["Łączny przebieg floty", kpis?.total_distance_km ?? ""]);
     rows.push(["Wykorzystanie aut %", kpis?.utilization_pct ?? ""]);
     rows.push(["Puste blokady %", kpis?.empty_blocks_pct ?? ""]);
@@ -314,14 +356,33 @@ export function FleetReportTab() {
           </div>
         </div>
         <label className="flex-1 space-y-1.5">
+          <span className="text-xs font-medium text-zinc-500">Firma</span>
+          <select
+            value={companyFilter}
+            onChange={(e) => {
+              setCompanyFilter(e.target.value);
+              setUserFilter("all");
+            }}
+            className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium"
+          >
+            <option value="all">Wszystkie firmy</option>
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            <option value="none">Bez firmy</option>
+          </select>
+        </label>
+        <label className="flex-1 space-y-1.5">
           <span className="text-xs font-medium text-zinc-500">Pracownik</span>
           <select
             value={userFilter}
             onChange={(e) => setUserFilter(e.target.value)}
             className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium"
           >
-            <option value="all">Wszyscy ({users.length})</option>
-            {users.map((u) => (
+            <option value="all">Wszyscy ({companyUsers.length})</option>
+            {companyUsers.map((u) => (
               <option key={u.user_id} value={u.user_id}>
                 {u.name}
               </option>
@@ -373,6 +434,29 @@ export function FleetReportTab() {
         </div>
       )}
 
+      {!loading && visibleCompanies.length > 0 ? (
+        <section className="space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-900">Zużycie według firm</h3>
+            <p className="text-xs text-zinc-500">
+              Liczone według firmy, do której auto jest przypisane teraz. Kafelki wyżej dotyczą całej floty.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {visibleCompanies.map((c) => (
+              <div key={c.id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs">
+                <p className="truncate font-semibold text-zinc-900">{c.name}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">{formatKm(c.km)}</p>
+                <p className="text-xs text-zinc-500">
+                  Auta: {c.cars} · wyjazdy: {c.trips} · wykorzystanie {c.pct.toFixed(1)}% (
+                  {c.hours.toLocaleString("pl-PL", { maximumFractionDigits: 1 })} h z {c.capacity} h)
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <section className="space-y-3">
         <div className="flex items-baseline justify-between">
           <h3 className="text-sm font-semibold text-zinc-900">Przejazdy pracowników</h3>
@@ -396,7 +480,7 @@ export function FleetReportTab() {
       <section className="space-y-3">
         <h3 className="text-sm font-semibold text-zinc-900">Auta</h3>
         <div className="grid gap-3 sm:grid-cols-3">
-          {byVehicle.map((v) => (
+          {visibleCars.map((v) => (
             <div key={v.vehicle_id} className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="truncate font-semibold text-zinc-900">{v.vehicle_name}</p>
@@ -407,7 +491,7 @@ export function FleetReportTab() {
                 <div className="flex justify-between text-xs">
                   <span className="font-medium text-zinc-900">Wykorzystanie {v.utilization_pct.toFixed(1)}%</span>
                   <span className="text-zinc-500">
-                    {v.actual_hours} h z {info ? info.capacity_hours / Math.max(byVehicle.length, 1) : "—"} h
+                    {v.actual_hours} h z {v.capacity_hours} h
                   </span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-zinc-100">
