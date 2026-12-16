@@ -35,7 +35,7 @@ export function BottomNav({ minimal = false }: { minimal?: boolean }) {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors",
+                  "flex h-full flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium transition-colors",
                   active ? "text-zinc-900" : "text-zinc-500",
                 )}
               >

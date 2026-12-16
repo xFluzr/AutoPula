@@ -60,7 +60,7 @@ export function KeyPass({ reservation, vehicle, fullName, onClose }: Props) {
       aria-modal="true"
       aria-label="Przepustka dla portiera"
       className={cn(
-        "fixed inset-0 z-50 flex flex-col items-center justify-between px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] text-white",
+        "fixed inset-0 z-50 flex flex-col gap-4 overflow-y-auto items-center justify-between px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] text-white",
         valid ? "bg-emerald-600" : state.kind === "too_early" ? "bg-amber-500" : "bg-rose-600",
       )}
     >

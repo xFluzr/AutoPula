@@ -119,11 +119,11 @@ export function LoginForm() {
                     onClick={() => void handleDevLogin(a.email)}
                   >
                     <span className="text-sm font-semibold">{a.name}</span>
-                    <span className="text-[11px] font-normal text-zinc-500">{a.role}</span>
+                    <span className="text-[0.6875rem] font-normal text-zinc-500">{a.role}</span>
                   </Button>
                 ))}
               </div>
-              <p className="text-[11px] leading-snug text-amber-800">
+              <p className="text-[0.6875rem] leading-snug text-amber-800">
                 Logowanie Google działa na produkcji; lokalnie nie ma klienta OAuth (README).
               </p>
             </div>

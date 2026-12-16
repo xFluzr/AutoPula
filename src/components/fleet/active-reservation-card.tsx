@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { KeyRound, MapPin } from "lucide-react";
+import { VehicleCompany } from "@/components/fleet/vehicle-company";
+import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/format";
 import { dayLabel, passState } from "@/lib/reservation-time";
-import { vehicleImageSrc } from "@/lib/vehicle-images";
 import { cn } from "@/lib/utils";
 import type { Reservation, Vehicle } from "@/types";
 
@@ -86,20 +86,14 @@ export function ActiveReservationCard({
             <span className="mt-1 inline-block rounded-md border-2 border-zinc-900 bg-white px-1.5 py-0.5 font-mono text-sm font-bold tracking-wider text-zinc-900">
               {vehicle.plate_number}
             </span>
+            <VehicleCompany vehicle={vehicle} className="mt-2 text-sm" />
             <p className="mt-2 flex items-center gap-1.5 truncate text-sm text-zinc-600">
               <MapPin className="size-4 shrink-0 text-zinc-400" />
               {reservation.purpose}
             </p>
           </div>
           <div className="relative h-20 w-28 shrink-0 overflow-hidden rounded-2xl bg-zinc-100">
-            <Image
-              src={vehicleImageSrc(vehicle)}
-              alt={vehicle.name}
-              fill
-              className="object-cover"
-              sizes="112px"
-              priority
-            />
+            <VehicleImage vehicle={vehicle} sizes="224px" priority />
           </div>
         </div>
       </div>

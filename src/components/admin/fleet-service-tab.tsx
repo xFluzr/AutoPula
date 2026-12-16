@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { VehicleFormSheet } from "@/components/admin/vehicle-form-sheet";
+import { VehicleCompany } from "@/components/fleet/vehicle-company";
+import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { ResponsiveSheet } from "@/components/fleet/responsive-sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Wrench } from "lucide-react";
+import { Pencil, Plus, Wrench } from "lucide-react";
 import { formatDateTime, formatKm } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/fleet/status-badge";
@@ -83,6 +86,8 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<FleetRow | null>(null);
+  /** Formularz auta: "new" = dodawanie, wiersz = edycja, null = zamknięty. */
+  const [form, setForm] = useState<FleetRow | "new" | null>(null);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [busy, setBusy] = useState(false);
@@ -165,10 +170,16 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-zinc-500">
-        Przenieś auto do serwisu na wybrany przedział. Zaplanowane wyjazdy
-        w tym czasie zostaną anulowane z powodem widocznym dla pracownika.
-      </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="max-w-2xl text-sm text-zinc-500">
+          Dodawaj auta i zdjęcia, zmieniaj firmę, do której auto jest przypisane. Serwis anuluje
+          zaplanowane w tym czasie wyjazdy z powodem widocznym dla pracownika.
+        </p>
+        <Button size="touch" className="shrink-0" onClick={() => setForm("new")}>
+          <Plus className="size-5" />
+          Dodaj auto
+        </Button>
+      </div>
       {/* Telefon: karty */}
       <ul className="space-y-2 md:hidden">
         {loading ? <Skeleton className="h-20 w-full rounded-2xl" /> : null}
@@ -176,22 +187,34 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
         {vehicles.map((v) => (
           <li
             key={v.id}
-            className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs"
+            className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-xs"
           >
-            <div className="min-w-0">
-              <p className="truncate font-semibold text-zinc-900">{v.name}</p>
-              <p className="text-xs text-zinc-500">
-                <span className="font-mono">{v.plate_number}</span> ·{" "}
-                {v.current_odometer_km != null ? formatKm(v.current_odometer_km) : "—"}
-              </p>
-              <div className="mt-2">
-                <FleetStatus v={v} />
+            <div className="flex items-center gap-3">
+              <span className="relative h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
+                <VehicleImage vehicle={v} sizes="160px" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-zinc-900">{v.name}</p>
+                <p className="text-xs text-zinc-500">
+                  <span className="font-mono">{v.plate_number}</span> ·{" "}
+                  {v.current_odometer_km != null ? formatKm(v.current_odometer_km) : "—"}
+                </p>
+                <VehicleCompany vehicle={v} />
+                <div className="mt-2">
+                  <FleetStatus v={v} />
+                </div>
               </div>
             </div>
-            <Button variant="outline" className="h-10 shrink-0 rounded-xl" onClick={() => openService(v)}>
-              <Wrench className="size-4" />
-              Przenieś do serwisu
-            </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" className="h-10 rounded-xl" onClick={() => setForm(v)}>
+                <Pencil className="size-4" />
+                Edytuj
+              </Button>
+              <Button variant="outline" className="h-10 rounded-xl" onClick={() => openService(v)}>
+                <Wrench className="size-4" />
+                Serwis
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
@@ -203,6 +226,7 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
             <TableRow>
               <TableHead>Auto</TableHead>
               <TableHead>Rejestracja</TableHead>
+              <TableHead>Firma</TableHead>
               <TableHead>Licznik</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Akcja</TableHead>
@@ -211,28 +235,38 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={5}>
+                <TableCell colSpan={6}>
                   <Skeleton className="h-8 w-full" />
                 </TableCell>
               </TableRow>
             ) : loadError ? (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-rose-700">
+                <TableCell colSpan={6} className="py-8 text-center text-rose-700">
                   {loadError}
                 </TableCell>
               </TableRow>
             ) : vehicles.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-zinc-500">
+                <TableCell colSpan={6} className="py-8 text-center text-zinc-500">
                   Brak aut we flocie.
                 </TableCell>
               </TableRow>
             ) : null}
             {vehicles.map((v) => (
               <TableRow key={v.id}>
-                <TableCell className="font-medium">{v.name}</TableCell>
+                <TableCell className="font-medium">
+                  <span className="flex items-center gap-3">
+                    <span className="relative h-10 w-14 shrink-0 overflow-hidden rounded-lg bg-zinc-100">
+                      <VehicleImage vehicle={v} sizes="112px" />
+                    </span>
+                    {v.name}
+                  </span>
+                </TableCell>
                 <TableCell className="font-mono text-xs">
                   {v.plate_number}
+                </TableCell>
+                <TableCell>
+                  <VehicleCompany vehicle={v} className="text-sm" />
                 </TableCell>
                 <TableCell>
                   {v.current_odometer_km != null ? formatKm(v.current_odometer_km) : "—"}
@@ -241,16 +275,32 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
                   <FleetStatus v={v} />
                 </TableCell>
                 <TableCell className="text-right">
-                  <Button size="sm" variant="outline" onClick={() => openService(v)}>
-                    <Wrench className="size-4" />
-                    Przenieś do serwisu
-                  </Button>
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="outline" onClick={() => setForm(v)}>
+                      <Pencil className="size-4" />
+                      Edytuj
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => openService(v)}>
+                      <Wrench className="size-4" />
+                      Serwis
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+
+      <VehicleFormSheet
+        open={form !== null}
+        vehicle={form === "new" ? null : form}
+        onClose={() => setForm(null)}
+        onSaved={() => {
+          void loadVehicles();
+          onChanged();
+        }}
+      />
 
       <ResponsiveSheet
         open={Boolean(selected)}

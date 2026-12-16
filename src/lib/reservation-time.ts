@@ -68,13 +68,16 @@ export function startSlots(day: Date, now = new Date()): number[] {
   return slots;
 }
 
-/** Godziny końca co 30 min (do 18:00), późniejsze niż start, jeśli to ten sam dzień. */
-export function endSlots(minAfter: number | null): number[] {
-  const slots: number[] = [];
-  for (let m = WORK_START_HOUR * 60 + SLOT_MINUTES; m <= WORK_END_HOUR * 60; m += SLOT_MINUTES) {
-    if (minAfter == null || m > minAfter) slots.push(m);
-  }
-  return slots;
+/**
+ * Godzina wpisana ręcznie → minuty od północy: "9", "9:15", "9.15", "915", "0915".
+ * null, gdy to nie jest godzina.
+ */
+export function parseClock(text: string): number | null {
+  const m = /^(\d{1,2})(?:[:.,\s]?(\d{2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const hours = Number(m[1]);
+  const minutes = Number(m[2] ?? 0);
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
 }
 
 export function minutesLabel(minutes: number): string {

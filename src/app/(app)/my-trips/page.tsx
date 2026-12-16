@@ -87,7 +87,7 @@ export default function MyTripsPage() {
   }
 
   return (
-    <div className="space-y-6 md:mx-auto md:max-w-3xl">
+    <div className="space-y-6 md:mx-auto md:max-w-3xl 2xl:max-w-5xl">
       <h1 className="pt-2 text-[1.75rem] font-bold tracking-tight text-zinc-900 md:pt-0 md:text-4xl">Przejazdy</h1>
 
       {loadError ? (
@@ -139,6 +139,12 @@ export default function MyTripsPage() {
                 <dt className="text-xs text-zinc-500">Dystans</dt>
                 <dd className="font-medium text-zinc-900">
                   {selected.trip_log?.distance_km != null ? formatKm(selected.trip_log.distance_km) : "—"}
+                </dd>
+              </div>
+              <div className="col-span-2">
+                <dt className="text-xs text-zinc-500">Firma auta</dt>
+                <dd className="font-medium text-zinc-900">
+                  {selected.vehicle?.company?.name ?? "Bez przypisanej firmy"}
                 </dd>
               </div>
               <div className="col-span-2">

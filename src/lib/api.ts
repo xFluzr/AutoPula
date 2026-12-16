@@ -1,6 +1,8 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { VEHICLE_PHOTO_BUCKET, preparePhoto } from "@/lib/vehicle-images";
 import type {
+  Company,
   ReportKpis,
   ReportPeriodInfo,
   ReportUserSummary,
@@ -17,9 +19,10 @@ import type {
 export type Result = { ok: true } | { ok: false; error: string };
 
 // Licznik auta (current_odometer_km) nie jest dostępny przez SELECT — tylko przez RPC vehicle_odometers.
-const VEHICLE_COLUMNS = "id, name, plate_number, is_active" as const;
+const VEHICLE_COLUMNS =
+  "id, name, plate_number, is_active, photo_path, company:companies(id, name)" as const;
 const RESERVATION_WITH_META =
-  "*, vehicle:vehicles(id, name, plate_number, is_active), user:profiles!reservations_user_id_fkey(*), trip_log:trip_logs(*)" as const;
+  "*, vehicle:vehicles(id, name, plate_number, is_active, photo_path, company:companies(id, name)), user:profiles!reservations_user_id_fkey(*), trip_log:trip_logs(*)" as const;
 
 type VehiclePublic = Omit<Vehicle, "current_odometer_km">;
 
@@ -34,7 +37,7 @@ function toMessage(error: PostgrestError): string {
         : error.message;
     case "23514":
       // Reguły z triggerów i RPC (godziny, serwis, lista oczekujących) — komunikat po polsku z bazy.
-      for (const prefix of ["trip_hours:", "maintenance:", "waitlist_hold:", "waitlist:", "late_return:", "one_car:"]) {
+      for (const prefix of ["trip_hours:", "maintenance:", "waitlist_hold:", "waitlist:", "late_return:", "one_car:", "vehicle:"]) {
         if (error.message.startsWith(prefix)) {
           return error.message.slice(prefix.length).trim();
         }
@@ -46,6 +49,10 @@ function toMessage(error: PostgrestError): string {
         return "Koniec musi być późniejszy niż początek.";
       }
       return error.message;
+    case "23505":
+      if (error.message.includes("plate")) return "Auto z tą rejestracją jest już we flocie.";
+      if (error.message.includes("companies")) return "Taka firma jest już na liście.";
+      return "Taki wpis już istnieje.";
     case "P0002":
       return error.message;
     case "PGRST301":
@@ -139,6 +146,66 @@ export async function fetchVehicles(): Promise<Vehicle[]> {
     fetchOdometers(),
   ]);
   return unwrap(vehicles.data, vehicles.error).map((v) => withOdometer(v, odometers));
+}
+
+export async function fetchCompanies(): Promise<Company[]> {
+  const { data, error } = await getSupabaseBrowserClient().from("companies").select("id, name").order("name");
+  return unwrap(data, error);
+}
+
+export async function createCompany(
+  name: string,
+): Promise<{ ok: true; company: Company } | { ok: false; error: string }> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("companies")
+    .insert({ name: name.trim() })
+    .select("id, name")
+    .single();
+  return error ? fail(error) : { ok: true, company: data };
+}
+
+/**
+ * Nowe auto albo zmiana danych istniejącego (RLS: tylko admin). Licznik podaje się tylko przy
+ * dodaniu — później zmieniają go wyłącznie odbiory i zwroty.
+ */
+export async function saveVehicle(input: {
+  id: string | null;
+  name: string;
+  plate_number: string;
+  company_id: string | null;
+  odometerKm: number;
+}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const { id, odometerKm, ...fields } = input;
+  const table = getSupabaseBrowserClient().from("vehicles");
+  const { data, error } = await (id
+    ? table.update(fields).eq("id", id)
+    : table.insert({ ...fields, current_odometer_km: odometerKm })
+  )
+    .select("id")
+    .single();
+  return error ? fail(error) : { ok: true, id: data.id };
+}
+
+/** Zapisuje zdjęcie auta w Storage i usuwa poprzednie. Nowa nazwa pliku omija pamięć podręczną. */
+export async function setVehiclePhoto(
+  vehicleId: string,
+  file: File,
+  previousPath: string | null,
+): Promise<Result> {
+  const photo = await preparePhoto(file);
+  if (!photo) return { ok: false, error: "Nie można odczytać zdjęcia. Wybierz plik JPG, PNG albo WebP." };
+  const supabase = getSupabaseBrowserClient();
+  const bucket = supabase.storage.from(VEHICLE_PHOTO_BUCKET);
+  const path = `${vehicleId}/${Date.now()}.jpg`;
+  const { error: uploadError } = await bucket.upload(path, photo, { contentType: "image/jpeg" });
+  if (uploadError) return { ok: false, error: "Nie udało się wysłać zdjęcia. Spróbuj ponownie." };
+  const { error } = await supabase.from("vehicles").update({ photo_path: path }).eq("id", vehicleId);
+  if (error) {
+    await bucket.remove([path]);
+    return fail(error);
+  }
+  if (previousPath) await bucket.remove([previousPath]);
+  return { ok: true };
 }
 
 /**

@@ -128,3 +128,23 @@
     @apply font-sans;
   }
 }
+
+/*
+ * Telewizory i duże monitory (od 1920 px): cały interfejs rośnie razem z ekranem, bo wymiary
+ * są w rem. Liczy się mniejszy z boków, więc ultraszeroki monitor nie dostaje olbrzymich liter,
+ * a max() zostawia większą czcionkę ustawioną w przeglądarce.
+ * Dlatego w klasach używamy rem (text-[0.625rem]), nie px.
+ */
+@media (min-width: 1920px) {
+  html {
+    font-size: max(100%, min(0.9vw, 1.6vh));
+  }
+}
+
+/* Sonner ma szerokość i czcionkę w px. */
+[data-sonner-toaster][data-sonner-theme] {
+  --width: 22.25rem;
+}
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  font-size: 0.8125rem;
+}

@@ -3,6 +3,7 @@
 
 import type {
   AppNotification,
+  Company,
   ReportKpis,
   ReportPeriodInfo,
   ReportUserSummary,
@@ -31,6 +32,9 @@ type VehicleRow = {
   plate_number: string;
   current_odometer_km: number;
   is_active: boolean;
+  company_id: string | null;
+  photo_path: string | null;
+  in_fleet_since: string | null;
 };
 
 type ReservationRow = {
@@ -83,9 +87,22 @@ export type Database = {
       };
       vehicles: {
         Row: VehicleRow;
-        Insert: Omit<VehicleRow, "id" | "current_odometer_km" | "is_active"> &
-          Partial<Pick<VehicleRow, "id" | "current_odometer_km" | "is_active">>;
+        Insert: Pick<VehicleRow, "name" | "plate_number"> & Partial<VehicleRow>;
         Update: Partial<VehicleRow>;
+        Relationships: [
+          {
+            foreignKeyName: "vehicles_company_id_fkey";
+            columns: ["company_id"];
+            isOneToOne: false;
+            referencedRelation: "companies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      companies: {
+        Row: AsRow<Company>;
+        Insert: { name: string };
+        Update: never;
         Relationships: [];
       };
       reservations: {
