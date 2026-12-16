@@ -1748,3 +1748,81 @@ describe("22. Firmy i auta dodawane przez administratora", () => {
     assert.equal((await report("2030-01-14")).period.capacity_hours, 4 * 50);
   });
 });
+
+describe("23. Pracownicy firm, usuwanie firm i aut", () => {
+  const KROSNO = "eeeeeeee-0000-0000-0000-000000000002";
+  const car = async (id) =>
+    (await db.query("SELECT is_active, company_id FROM vehicles WHERE id = $1", [id])).rows[0];
+  const remove = async (user, id) =>
+    (await as(db, user, "SELECT remove_vehicle($1) AS r", [id])).rows[0].r;
+
+  test("pracownika do firmy przypisuje tylko admin", async () => {
+    const set = (user) => as(db, user, "SELECT set_user_company($1, $2)", [ANNA, KROSNO]);
+    assert.equal(await errorCode(set(ANNA)), "42501");
+    await set(ADMIN);
+    const { rows } = await as(
+      db, ANNA,
+      "SELECT c.name FROM profiles p JOIN companies c ON c.id = p.company_id WHERE p.id = $1", [ANNA],
+    );
+    assert.equal(rows[0].name, "Firma Krosno");
+  });
+
+  test("usunięcie firmy zostawia auta i ludzi bez firmy; pracownik jej nie usunie", async () => {
+    const VAN = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+    await as(db, ADMIN, "SELECT set_user_company($1, $2)", [ANNA, KROSNO]);
+    const del = async (user) =>
+      (await as(db, user, "DELETE FROM companies WHERE id = $1 RETURNING id", [KROSNO])).rows.length;
+    assert.equal(await del(ANNA), 0);
+    assert.equal(await del(ADMIN), 1);
+    assert.deepEqual(await car(VAN), { is_active: true, company_id: null });
+    const { rows } = await db.query("SELECT company_id FROM profiles WHERE id = $1", [ANNA]);
+    assert.equal(rows[0].company_id, null);
+  });
+
+  test("auto bez historii znika, auto z rezerwacją jest wycofane, a rezerwacja anulowana", async () => {
+    const { rows } = await as(
+      db, ADMIN, "INSERT INTO vehicles (name, plate_number) VALUES ('Fiat Ducato', 'RZ 12345') RETURNING id",
+    );
+    assert.equal(await errorCode(remove(ANNA, rows[0].id)), "42501");
+    assert.equal(await remove(ADMIN, rows[0].id), "deleted");
+    assert.equal(await car(rows[0].id), undefined);
+
+    const id = await reserve(ANNA, CAR, 1, 3);
+    assert.equal(await remove(ADMIN, CAR), "retired");
+    assert.equal((await car(CAR)).is_active, false);
+    const r = (await db.query("SELECT status, cancel_reason FROM reservations WHERE id = $1", [id])).rows[0];
+    assert.deepEqual(r, { status: "cancelled", cancel_reason: "Auto wycofane z floty" });
+    const n = await db.query("SELECT count(*)::int AS n FROM notifications WHERE kind = 'vehicle_freed'");
+    assert.equal(n.rows[0].n, 0);
+  });
+
+  test("auta w trasie nie da się usunąć", async () => {
+    const id = await reserve(ANNA, CAR, 0, 2);
+    const km = (await db.query("SELECT current_odometer_km AS km FROM vehicles WHERE id = $1", [CAR])).rows[0].km;
+    await as(db, ANNA, "SELECT pickup_vehicle($1, $2)", [id, km]);
+    await assert.rejects(remove(ADMIN, CAR), /w trasie/);
+  });
+
+  test("wycofanie auta nie zmienia starych raportów, a raport podaje firmę auta", async () => {
+    const hdb = await createTestDb({ history: true });
+    const report = async () =>
+      (await as(hdb, ADMIN, "SELECT fleet_report('week', '2026-11-16') AS r")).rows[0].r;
+    const before = await report();
+    await hdb.query("UPDATE vehicles SET is_active = false, out_of_fleet_since = '2026-12-01' WHERE id = $1", [CAR]);
+    assert.deepEqual(await report(), before);
+    const row = before.by_vehicle.find((v) => v.vehicle_id === CAR);
+    assert.equal(row.company_name, "Firma Rzeszów");
+    assert.equal(row.capacity_hours, 50);
+  });
+
+  test("dane firmy widzi i zapisuje tylko admin", async () => {
+    const save = (user, nip) =>
+      as(db, user, "INSERT INTO company_details (company_id, brand, tax_id) VALUES ($1, 'Marka', $2)", [KROSNO, nip]);
+    assert.equal(await errorCode(save(ANNA, "1234567890")), "42501");
+    assert.equal(await errorCode(save(ADMIN, "123")), "23514");
+    await save(ADMIN, "1234567890");
+    const seen = async (user) => (await as(db, user, "SELECT brand FROM company_details")).rows.length;
+    assert.equal(await seen(ANNA), 0);
+    assert.equal(await seen(ADMIN), 1);
+  });
+});

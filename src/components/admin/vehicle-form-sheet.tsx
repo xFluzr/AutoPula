@@ -8,7 +8,7 @@ import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createCompany, fetchCompanies, saveVehicle, setVehiclePhoto } from "@/lib/api";
+import { createCompany, fetchCompanies, removeVehiclePhoto, saveVehicle, setVehiclePhoto } from "@/lib/api";
 import type { Company, Vehicle } from "@/types";
 
 const NO_COMPANY = "";
@@ -44,6 +44,7 @@ function VehicleForm({ vehicle, onClose, onSaved }: Omit<Props, "open">) {
   const [companyId, setCompanyId] = useState(vehicle?.company?.id ?? NO_COMPANY);
   const [newCompany, setNewCompany] = useState("");
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const [photoPath, setPhotoPath] = useState(vehicle?.photo_path ?? null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +64,20 @@ function VehicleForm({ vehicle, onClose, onSaved }: Omit<Props, "open">) {
     if (!photo) return;
     return () => URL.revokeObjectURL(photo.url);
   }, [photo]);
+
+  async function deletePhoto() {
+    if (!vehicle || !photoPath) return;
+    setBusy(true);
+    const result = await removeVehiclePhoto(vehicle.id, photoPath);
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setPhotoPath(null);
+    toast.success("Zdjęcie usunięte");
+    onSaved();
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -103,7 +118,7 @@ function VehicleForm({ vehicle, onClose, onSaved }: Omit<Props, "open">) {
       setError(saved.error);
       return;
     }
-    const uploaded = photo ? await setVehiclePhoto(saved.id, photo.file, vehicle?.photo_path ?? null) : null;
+    const uploaded = photo ? await setVehiclePhoto(saved.id, photo.file, photoPath) : null;
     setBusy(false);
     if (uploaded && !uploaded.ok) {
       toast.warning(vehicle ? "Dane zapisane, ale bez nowego zdjęcia" : "Auto dodane, ale bez zdjęcia", {
@@ -124,14 +139,30 @@ function VehicleForm({ vehicle, onClose, onSaved }: Omit<Props, "open">) {
             // eslint-disable-next-line @next/next/no-img-element -- podgląd lokalnego pliku (blob:)
             <img src={photo.url} alt="Podgląd zdjęcia" className="size-full object-cover" />
           ) : (
-            <VehicleImage vehicle={vehicle ?? { id: "", photo_path: null }} sizes="256px" />
+            <VehicleImage vehicle={{ id: vehicle?.id ?? "", photo_path: photoPath }} sizes="256px" />
           )}
         </span>
         <div className="min-w-0 space-y-1">
           <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => fileRef.current?.click()}>
             <Camera className="size-4" />
-            {photo || vehicle?.photo_path ? "Zmień zdjęcie" : "Dodaj zdjęcie"}
+            {photo || photoPath ? "Zmień zdjęcie" : "Dodaj zdjęcie"}
           </Button>
+          {photo || photoPath ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-9 text-rose-700"
+              disabled={busy}
+              onClick={() => {
+                if (photo) {
+                  setPhoto(null);
+                  if (fileRef.current) fileRef.current.value = "";
+                } else void deletePhoto();
+              }}
+            >
+              {photo ? "Odrzuć wybrane" : "Usuń zdjęcie"}
+            </Button>
+          ) : null}
           <p className="text-xs text-zinc-500">JPG, PNG lub WebP. Zmniejszymy je automatycznie.</p>
           <input
             ref={fileRef}

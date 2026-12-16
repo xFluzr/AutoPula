@@ -18,18 +18,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Pencil, Plus, Wrench } from "lucide-react";
+import { Pencil, Plus, RotateCcw, Trash2, Wrench } from "lucide-react";
 import { formatDateTime, formatKm } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/fleet/status-badge";
 import {
   fetchBusySlots,
   fetchMaintenanceConflicts,
+  fetchRetiredVehicles,
   fetchVehiclesWithStatus,
+  removeVehicle,
+  restoreVehicle,
   setVehicleMaintenance,
   type BusySlot,
 } from "@/lib/api";
-import type { ReservationWithMeta, VehicleWithStatus } from "@/types";
+import type { ReservationWithMeta, Vehicle, VehicleWithStatus } from "@/types";
 
 /** Auto + najbliższy zaplanowany (jeszcze nie trwający) serwis. */
 type FleetRow = VehicleWithStatus & { nextService: BusySlot | null };
@@ -87,6 +90,8 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<FleetRow | null>(null);
   /** Formularz auta: "new" = dodawanie, wiersz = edycja, null = zamknięty. */
+  const [retired, setRetired] = useState<Vehicle[]>([]);
+  const [removing, setRemoving] = useState<FleetRow | null>(null);
   const [form, setForm] = useState<FleetRow | "new" | null>(null);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -95,7 +100,9 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
 
   const loadVehicles = useCallback(async () => {
     try {
-      setVehicles(await fetchFleetRows());
+      const [rows, old] = await Promise.all([fetchFleetRows(), fetchRetiredVehicles()]);
+      setVehicles(rows);
+      setRetired(old);
       setLoadError(null);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Nie udało się wczytać floty.");
@@ -138,6 +145,32 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
     setSelected(v);
     setStart(format(now, "yyyy-MM-dd'T'HH:mm"));
     setEnd(format(later, "yyyy-MM-dd'T'HH:mm"));
+  }
+
+  async function confirmRemove() {
+    if (!removing) return;
+    setBusy(true);
+    const result = await removeVehicle(removing);
+    setBusy(false);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success(result.retired ? `${removing.name} wycofane z floty` : `${removing.name} usunięte`);
+    setRemoving(null);
+    void loadVehicles();
+    onChanged();
+  }
+
+  async function restore(v: Vehicle) {
+    const result = await restoreVehicle(v.id);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success(`${v.name} wróciło do floty`);
+    void loadVehicles();
+    onChanged();
   }
 
   async function submit() {
@@ -205,7 +238,7 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <Button variant="outline" className="h-10 rounded-xl" onClick={() => setForm(v)}>
                 <Pencil className="size-4" />
                 Edytuj
@@ -213,6 +246,10 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
               <Button variant="outline" className="h-10 rounded-xl" onClick={() => openService(v)}>
                 <Wrench className="size-4" />
                 Serwis
+              </Button>
+              <Button variant="destructive" className="h-10 rounded-xl" onClick={() => setRemoving(v)}>
+                <Trash2 className="size-4" />
+                Usuń
               </Button>
             </div>
           </li>
@@ -284,6 +321,10 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
                       <Wrench className="size-4" />
                       Serwis
                     </Button>
+                    <Button size="sm" variant="destructive" onClick={() => setRemoving(v)}>
+                      <Trash2 className="size-4" />
+                      Usuń
+                    </Button>
                   </div>
                 </TableCell>
               </TableRow>
@@ -291,6 +332,48 @@ export function FleetServiceTab({ adminId, onChanged }: Props) {
           </TableBody>
         </Table>
       </div>
+
+      {retired.length > 0 ? (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold text-zinc-500">Wycofane z floty</h3>
+          <ul className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white">
+            {retired.map((v) => (
+              <li key={v.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <span className="min-w-0 truncate text-zinc-600">
+                  {v.name} <span className="font-mono text-xs text-zinc-400">{v.plate_number}</span>
+                </span>
+                <Button variant="outline" onClick={() => void restore(v)}>
+                  <RotateCcw className="size-4" />
+                  Przywróć
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <ResponsiveSheet
+        open={Boolean(removing)}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title="Usunąć auto?"
+        description={removing ? `${removing.name} · ${removing.plate_number}` : ""}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-zinc-600">
+            Zaplanowane rezerwacje i serwisy tego auta zostaną anulowane. Auto z historią przejazdów zostaje
+            w raportach i można je przywrócić; auto bez historii znika na stałe.
+          </p>
+          <Button
+            variant="destructive"
+            size="touch"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void confirmRemove()}
+          >
+            Usuń auto
+          </Button>
+        </div>
+      </ResponsiveSheet>
 
       <VehicleFormSheet
         open={form !== null}

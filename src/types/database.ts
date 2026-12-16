@@ -4,6 +4,7 @@
 import type {
   AppNotification,
   Company,
+  CompanyDetails,
   ReportKpis,
   ReportPeriodInfo,
   ReportUserSummary,
@@ -24,6 +25,7 @@ type ProfileRow = {
   created_at: string;
   role_changed_at: string | null;
   role_changed_by: string | null;
+  company_id: string | null;
 };
 
 type VehicleRow = {
@@ -35,6 +37,7 @@ type VehicleRow = {
   company_id: string | null;
   photo_path: string | null;
   in_fleet_since: string | null;
+  out_of_fleet_since: string | null;
 };
 
 type ReservationRow = {
@@ -80,8 +83,8 @@ export type Database = {
     Tables: {
       profiles: {
         Row: ProfileRow;
-        Insert: Omit<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by"> &
-          Partial<Pick<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by">>;
+        Insert: Omit<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by" | "company_id"> &
+          Partial<Pick<ProfileRow, "role" | "created_at" | "role_changed_at" | "role_changed_by" | "company_id">>;
         Update: Partial<ProfileRow>;
         Relationships: [];
       };
@@ -148,6 +151,12 @@ export type Database = {
           },
         ];
       };
+      company_details: {
+        Row: AsRow<CompanyDetails>;
+        Insert: AsRow<CompanyDetails>;
+        Update: Partial<AsRow<CompanyDetails>>;
+        Relationships: [];
+      };
       trip_logs: {
         Row: TripLogRow;
         Insert: Omit<TripLogRow, "distance_km" | "odometer_end_km"> &
@@ -210,6 +219,11 @@ export type Database = {
         Args: { p_user_id: string; p_role: "employee" | "admin" };
         Returns: undefined;
       };
+      set_user_company: {
+        Args: { p_user_id: string; p_company_id: string | null };
+        Returns: undefined;
+      };
+      remove_vehicle: { Args: { p_vehicle_id: string }; Returns: string };
       expire_no_shows: {
         Args: Record<never, never>;
         Returns: number;
