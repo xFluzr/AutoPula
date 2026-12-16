@@ -34,7 +34,7 @@ export function NotificationsBell({ className }: { className?: string }) {
       >
         <Bell className="size-5" />
         {unread > 0 ? (
-          <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-4 text-white">
+          <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[0.625rem] font-bold leading-4 text-white">
             {unread > 9 ? "9+" : unread}
           </span>
         ) : null}

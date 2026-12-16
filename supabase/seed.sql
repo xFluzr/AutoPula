@@ -54,10 +54,16 @@ UPDATE public.profiles SET role = 'admin'
 -- ---------------------------------------------------------------------------
 -- 2. Flota: stan licznika sprzed tygodnia 16–20.11 (historia niżej doprowadzi go do bieżącego)
 -- ---------------------------------------------------------------------------
-INSERT INTO public.vehicles (id, name, plate_number, current_odometer_km, is_active) VALUES
-  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Škoda Octavia',  'RZE 1A2B', 46130, true),
-  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Toyota Corolla', 'RZE 3C4D', 61770, true),
-  ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'VW Transporter', 'RZE 5E6F', 88670, true)
+INSERT INTO public.companies (id, name) VALUES
+  ('eeeeeeee-0000-0000-0000-000000000001', 'Firma Rzeszów'),
+  ('eeeeeeee-0000-0000-0000-000000000002', 'Firma Krosno')
+ON CONFLICT DO NOTHING;
+
+-- in_fleet_since NULL: auta są we flocie „od zawsze”, inaczej raport za listopad nie miałby pojemności.
+INSERT INTO public.vehicles (id, name, plate_number, current_odometer_km, is_active, company_id, in_fleet_since) VALUES
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Škoda Octavia',  'RZE 1A2B', 46130, true, 'eeeeeeee-0000-0000-0000-000000000001', NULL),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Toyota Corolla', 'RZE 3C4D', 61770, true, 'eeeeeeee-0000-0000-0000-000000000001', NULL),
+  ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'VW Transporter', 'RZE 5E6F', 88670, true, 'eeeeeeee-0000-0000-0000-000000000002', NULL)
 ON CONFLICT (id) DO NOTHING;
 
 -- ---------------------------------------------------------------------------

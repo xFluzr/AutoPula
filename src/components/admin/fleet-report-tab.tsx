@@ -81,7 +81,7 @@ function UserCard({ report, defaultOpen }: { report: UserReport; defaultOpen: bo
         </span>
         <span className="shrink-0 text-right">
           <span className="block text-lg font-semibold tabular-nums text-zinc-900">{formatKm(report.km)}</span>
-          <span className="block text-[11px] text-zinc-400">łącznie</span>
+          <span className="block text-[0.6875rem] text-zinc-400">łącznie</span>
         </span>
         <ChevronDown className={cn("size-5 shrink-0 text-zinc-400 transition-transform", open && "rotate-180")} />
       </button>
@@ -103,7 +103,7 @@ function UserCard({ report, defaultOpen }: { report: UserReport; defaultOpen: bo
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-semibold tabular-nums">{formatKm(t.distance_km)}</p>
-                  <p className="text-[11px] tabular-nums text-zinc-400">
+                  <p className="text-[0.6875rem] tabular-nums text-zinc-400">
                     {t.odometer_start_km.toLocaleString("pl-PL")}→{t.odometer_end_km.toLocaleString("pl-PL")}
                   </p>
                 </div>

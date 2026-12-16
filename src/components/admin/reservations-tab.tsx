@@ -148,7 +148,7 @@ export function ReservationsTab({ reservations, vehicles, loading, viewerId, onC
                   <TableRow key={r.id}>
                     <TableCell>
                       <div className="font-medium">{vehicle?.name}</div>
-                      <div className="font-mono text-[10px] text-zinc-400">
+                      <div className="font-mono text-[0.625rem] text-zinc-400">
                         {vehicle?.plate_number}
                       </div>
                     </TableCell>

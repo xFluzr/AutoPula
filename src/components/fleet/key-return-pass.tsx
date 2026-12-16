@@ -41,7 +41,7 @@ export function KeyReturnPass({ data, onClose }: { data: KeyReturn; onClose: () 
       role="dialog"
       aria-modal="true"
       aria-label="Zwrot kluczyków dla portiera"
-      className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-sky-700 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] text-white"
+      className="fixed inset-0 z-50 flex flex-col gap-4 overflow-y-auto items-center justify-between bg-sky-700 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] text-white"
     >
       <div className="flex w-full justify-end">
         <button type="button" onClick={onClose} className="rounded-full bg-white/20 p-3" aria-label="Zamknij">

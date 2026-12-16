@@ -33,7 +33,9 @@ export function FreeHours({ slots, total, selected, onPick }: Props) {
       </p>
       <div className="flex gap-0.5" role="group" aria-label="Wolne auta w ciągu dnia">
         {slots.map((s) => {
-          const inRange = selected !== null && s.minutes >= selected.from && s.minutes < selected.to;
+          // Godziny bywają co do minuty: okienko jest zaznaczone, gdy termin choć częściowo w nie wchodzi.
+          const inRange =
+            selected !== null && s.minutes + SLOT_MINUTES > selected.from && s.minutes < selected.to;
           const label = `${minutesLabel(s.minutes)}–${minutesLabel(s.minutes + SLOT_MINUTES)}: ${
             s.past ? "minęło" : s.free === 0 ? "wszystkie zajęte" : `wolne ${s.free} z ${total}`
           }`;
@@ -61,12 +63,12 @@ export function FreeHours({ slots, total, selected, onPick }: Props) {
           );
         })}
       </div>
-      <div className="flex justify-between text-[10px] tabular-nums text-zinc-400" aria-hidden>
+      <div className="flex justify-between text-[0.625rem] tabular-nums text-zinc-400" aria-hidden>
         {[8, 10, 12, 14, 16, 18].map((h) => (
           <span key={h}>{h}:00</span>
         ))}
       </div>
-      <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem] text-zinc-500">
         <span className="flex items-center gap-1">
           <span className="size-2.5 rounded-sm bg-emerald-500" /> wszystkie wolne
         </span>

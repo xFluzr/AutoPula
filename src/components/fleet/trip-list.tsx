@@ -1,10 +1,9 @@
 "use client";
 
-import Image from "next/image";
+import { VehicleImage } from "@/components/fleet/vehicle-image";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatKm, formatTime } from "@/lib/format";
 import { RESERVATION_STATUS } from "@/lib/status";
-import { vehicleImageSrc } from "@/lib/vehicle-images";
 import { cn } from "@/lib/utils";
 import type { ReservationWithMeta } from "@/types";
 
@@ -53,7 +52,7 @@ export function TripList({ list, loading, empty, onSelect }: Props) {
             >
             <span className="relative size-12 shrink-0 overflow-hidden rounded-full bg-zinc-100">
               {r.vehicle ? (
-                <Image src={vehicleImageSrc(r.vehicle)} alt="" fill sizes="48px" className="object-cover" />
+                <VehicleImage vehicle={r.vehicle} sizes="96px" />
               ) : null}
             </span>
             <div className="min-w-0 flex-1">

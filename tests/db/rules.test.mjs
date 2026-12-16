@@ -1666,3 +1666,85 @@ describe("21. Jedna osoba = jedno auto w danym czasie", () => {
     await as(db, ANNA, "SELECT return_vehicle($1, $2)", [a, km + 5]);
   });
 });
+
+describe("22. Firmy i auta dodawane przez administratora", () => {
+  const COMPANY = "eeeeeeee-0000-0000-0000-000000000002";
+  const companyOf = async (user, car) =>
+    (await as(db, user, "SELECT c.name FROM vehicles v LEFT JOIN companies c ON c.id = v.company_id WHERE v.id = $1", [car]))
+      .rows[0].name;
+  const addCar = (user, name, plate, km = 100) =>
+    as(
+      db,
+      user,
+      "INSERT INTO vehicles (name, plate_number, current_odometer_km, company_id) VALUES ($1, $2, $3, $4) RETURNING id",
+      [name, plate, km, COMPANY],
+    );
+
+  test("pracownik widzi firmę auta, ale jej nie zmieni", async () => {
+    assert.equal(await companyOf(ANNA, CAR), "Firma Rzeszów");
+    await as(db, ANNA, "UPDATE vehicles SET company_id = $1 WHERE id = $2", [COMPANY, CAR]);
+    assert.equal(await companyOf(ANNA, CAR), "Firma Rzeszów");
+    assert.equal(await errorCode(as(db, ANNA, "INSERT INTO companies (name) VALUES ('Moja')")), "42501");
+  });
+
+  test("admin zmienia przypisanie, także na nową firmę i na brak firmy", async () => {
+    await as(db, ADMIN, "UPDATE vehicles SET company_id = $1 WHERE id = $2", [COMPANY, CAR]);
+    assert.equal(await companyOf(ANNA, CAR), "Firma Krosno");
+    const { rows } = await as(db, ADMIN, "INSERT INTO companies (name) VALUES ('Firma Tarnów') RETURNING id");
+    await as(db, ADMIN, "UPDATE vehicles SET company_id = $1 WHERE id = $2", [rows[0].id, CAR]);
+    assert.equal(await companyOf(ANNA, CAR), "Firma Tarnów");
+    await as(db, ADMIN, "UPDATE vehicles SET company_id = NULL WHERE id = $1", [CAR]);
+    assert.equal(await companyOf(ANNA, CAR), null);
+  });
+
+  test("ta sama nazwa firmy inną wielkością liter jest odrzucona", async () => {
+    assert.equal(await errorCode(as(db, ADMIN, "INSERT INTO companies (name) VALUES ('FIRMA krosno')")), "23505");
+  });
+
+  test("auto dodaje tylko admin, a pracownik może je od razu zarezerwować", async () => {
+    assert.equal(await errorCode(addCar(ANNA, "Fiat Ducato", "RZ 12345")), "42501");
+    const { rows } = await addCar(ADMIN, "  Fiat   Ducato ", " rz  12345 ");
+    const car = (await as(db, ANNA, "SELECT name, plate_number FROM vehicles WHERE id = $1", [rows[0].id])).rows[0];
+    assert.deepEqual(car, { name: "Fiat Ducato", plate_number: "RZ 12345" });
+    await reserve(ANNA, rows[0].id, 1, 3);
+  });
+
+  test("powtórzona albo błędna rejestracja i pusta nazwa są odrzucone", async () => {
+    assert.equal(await errorCode(addCar(ADMIN, "Kopia", "rze1a2b")), "23505");
+    assert.equal(await errorCode(addCar(ADMIN, "Auto", "???")), "23514");
+    assert.equal(await errorCode(addCar(ADMIN, "   ", "RZ 12345")), "23514");
+    assert.equal(await errorCode(addCar(ADMIN, "Auto", "RZ 12345", -1)), "23514");
+  });
+
+  test("licznik nowego auta nadal ukryty przed pracownikiem", async () => {
+    await addCar(ADMIN, "Fiat Ducato", "RZ 12345");
+    assert.equal(await errorCode(as(db, ANNA, "SELECT current_odometer_km FROM vehicles")), "42501");
+  });
+
+  test("zdjęcia zapisuje i usuwa tylko admin, tylko w buckecie vehicles", async () => {
+    const put = (user, bucket) =>
+      as(db, user, "INSERT INTO storage.objects (bucket_id, name) VALUES ($1, 'a.jpg')", [bucket]);
+    assert.equal(await errorCode(put(ANNA, "vehicles")), "42501");
+    await put(ADMIN, "vehicles");
+    await db.exec("INSERT INTO storage.buckets (id, name) VALUES ('inny', 'inny')");
+    assert.equal(await errorCode(put(ADMIN, "inny")), "42501");
+    const del = async (user) => (await as(db, user, "DELETE FROM storage.objects RETURNING id")).rows.length;
+    assert.equal(await del(ANNA), 0);
+    assert.equal(await del(ADMIN), 1);
+  });
+
+  test("nowe auto nie zmienia raportów sprzed dodania, a liczy się od dnia wejścia", async () => {
+    const hdb = await createTestDb({ history: true });
+    const report = async (day) =>
+      (await as(hdb, ADMIN, "SELECT fleet_report('week', $1) AS r", [day])).rows[0].r;
+    const before = await report("2026-11-16");
+    // Środa 2030-01-09: w tym tygodniu zostają 3 dni robocze.
+    await hdb.exec(
+      "INSERT INTO vehicles (name, plate_number, in_fleet_since) VALUES ('Fiat Ducato', 'RZ 12345', '2030-01-09')",
+    );
+    assert.deepEqual(await report("2026-11-16"), before);
+    assert.equal(Number(before.kpis.utilization_pct), 42.9);
+    assert.equal((await report("2030-01-09")).period.capacity_hours, 3 * 50 + 30);
+    assert.equal((await report("2030-01-14")).period.capacity_hours, 4 * 50);
+  });
+});

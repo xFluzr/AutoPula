@@ -41,7 +41,7 @@ export function MobileHeader({ minimal = false }: { minimal?: boolean }) {
       <div
         className={cn(
           "flex h-14 items-center justify-between px-4",
-          minimal && "mx-auto max-w-md md:h-16 md:max-w-3xl md:px-8 lg:max-w-5xl",
+          minimal && "mx-auto max-w-md md:h-16 md:max-w-3xl md:px-8 lg:max-w-5xl 2xl:max-w-7xl",
         )}
       >
         <div className="flex items-center gap-8">

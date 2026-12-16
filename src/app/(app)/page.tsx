@@ -305,6 +305,13 @@ export default function DashboardPage() {
               </ul>
             </section>
           ) : null}
+
+          <section aria-labelledby="cars-title" className="space-y-3">
+            <h2 id="cars-title" className="text-sm font-semibold text-zinc-500">
+              Auta i firmy
+            </h2>
+            <VehicleCards vehicles={vehicles} loading={loading} onSelect={openReserve} />
+          </section>
         </div>
 
         {/* Telefon: ostatnie cele tylko bez aktywnej rezerwacji (jeden cel ekranu). Od lg: zawsze, w bocznej karcie. */}
@@ -327,7 +334,7 @@ export default function DashboardPage() {
                   className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-zinc-50"
                 >
                   <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-zinc-100">
-                    <Clock className="size-[18px] text-zinc-600" />
+                    <Clock className="size-4.5 text-zinc-600" />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-base font-medium text-zinc-900">{p}</span>
                   <ChevronRight className="size-5 shrink-0 text-zinc-300" />

@@ -109,8 +109,8 @@ export function DayTimeline({ reservations, vehicles, loading, onSelect }: Props
         <Skeleton className="h-48 w-full rounded-xl" />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
-          <div className="min-w-[640px] p-4">
-            <div className="mb-2 ml-28 grid grid-cols-10 text-center text-[10px] font-medium text-zinc-400">
+          <div className="min-w-160 p-4">
+            <div className="mb-2 ml-28 grid grid-cols-10 text-center text-[0.625rem] font-medium text-zinc-400">
               {HOURS.map((h) => (
                 <span key={h}>{h}:00</span>
               ))}
@@ -126,7 +126,7 @@ export function DayTimeline({ reservations, vehicles, loading, onSelect }: Props
                       <p className="truncate text-sm font-medium text-zinc-800">
                         {vehicle.name.replace(/^(Škoda|Toyota|VW)\s/, "")}
                       </p>
-                      <p className="font-mono text-[10px] text-zinc-400">
+                      <p className="font-mono text-[0.625rem] text-zinc-400">
                         {vehicle.plate_number}
                       </p>
                     </div>
@@ -138,7 +138,7 @@ export function DayTimeline({ reservations, vehicles, loading, onSelect }: Props
                         const label = isMaint ? "Serwis" : user?.full_name ?? "Rezerwacja";
                         const title = `${label} · ${r.purpose} · ${format(parseISO(r.planned_start), "HH:mm")}–${format(parseISO(r.effective_end), "HH:mm")}`;
                         const className = cn(
-                          "absolute top-1 bottom-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[10px] font-medium leading-tight",
+                          "absolute top-1 bottom-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[0.625rem] font-medium leading-tight",
                           isMaint
                             ? "bg-rose-100 text-rose-900 ring-1 ring-rose-200"
                             : r.status === "in_progress"

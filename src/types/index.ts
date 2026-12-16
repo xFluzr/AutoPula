@@ -91,10 +91,19 @@ export interface Profile {
   role_changed_by: string | null;
 }
 
+export interface Company {
+  id: string;
+  name: string;
+}
+
 export interface Vehicle {
   id: string;
   name: string;
   plate_number: string;
+  /** Firma, do której przypisane jest auto (0028); null = jeszcze nieprzypisane. */
+  company: Company | null;
+  /** Ścieżka zdjęcia w buckecie `vehicles`; null = zdjęcie z /public albo ikona. */
+  photo_path: string | null;
   /** null, gdy użytkownik nie ma prawa widzieć licznika (RLS / vehicle_odometers). */
   current_odometer_km: number | null;
   is_active: boolean;

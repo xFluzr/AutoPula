@@ -1,5 +1,5 @@
 // Lokalne środowisko testowe AutoPula (Supabase CLI v3). Uruchamiane przez `make local-up`.
-// Realtime, storage, edge functions i analytics są wyłączone — aplikacja ich nie używa.
+// Edge functions i analytics są wyłączone — aplikacja ich nie używa.
 {
   "$schema": "https://supabase.com/schemas/config/v1.json",
   // For detailed configuration reference documentation, visit:
@@ -134,7 +134,8 @@
   },
 
   "storage": {
-    "enabled": false,
+    // Zdjęcia aut (bucket `vehicles` z migracji 0028).
+    "enabled": true,
     // The maximum file size allowed (e.g. "5MB", "500KB").
     "file_size_limit": "50MiB",
 
